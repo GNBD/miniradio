@@ -1,0 +1,27 @@
+#
+# apps/miniradio/Kconfig
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 GNBD
+#
+
+config MINIRADIO
+	bool "miniradio NuttX radio firmware"
+	default n
+	depends on ARCH_BOARD_ATS_MINI
+	---help---
+		ATS-Mini (ESP32-S3 + SI4732 + ST7789) 포켓 라디오의 NuttX 펌웨어.
+		iOS/One UI 스타일 UI, FM/MW/LW/SW/SSB, 프리셋, ATS 스캔, 설정 저장.
+
+if MINIRADIO
+
+config MINIRADIO_PRIORITY
+	int "miniradio task priority"
+	default 100
+	range 1 255
+
+config MINIRADIO_STACKSIZE
+	int "miniradio stack size"
+	default 8192
+
+endif # MINIRADIO

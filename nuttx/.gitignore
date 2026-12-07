@@ -1,0 +1,16 @@
+# NuttX 트리와 빌드 산출물은 포함하지 않는다
+nuttx/
+apps/nuttx-apps/
+*.o
+*.bin
+*.elf
+*.map
+build/
+
+# 시뮬레이터
+tools/sim/sim
+tools/sim/*.ppm
+
+# 편집기
+*~
+.DS_Store

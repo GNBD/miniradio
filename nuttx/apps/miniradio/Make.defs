@@ -1,0 +1,10 @@
+############################################################################
+# apps/miniradio/Make.defs
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 GNBD
+############################################################################
+
+ifeq ($(CONFIG_MINIRADIO),y)
+CONFIGURED_APPS += $(APPDIR)/miniradio
+endif

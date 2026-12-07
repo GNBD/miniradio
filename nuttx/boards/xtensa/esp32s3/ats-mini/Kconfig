@@ -1,0 +1,21 @@
+############################################################################
+# boards/xtensa/esp32s3/ats-mini/Kconfig
+#
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 GNBD
+############################################################################
+
+if ARCH_BOARD_ATS_MINI
+
+config ATS_MINI_CFG_OFFSET
+	hex "Settings flash offset"
+	default 0xC00000
+	---help---
+		Flash offset of the 8 KiB settings block (below the NuttX image and
+		away from the bootloader). Must stay inside the 16 MiB flash.
+
+config ATS_MINI_CFG_SIZE
+	hex "Settings flash size"
+	default 0x2000
+
+endif # ARCH_BOARD_ATS_MINI
