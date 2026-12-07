@@ -19,7 +19,7 @@
 #include "mr_radio.h"
 #include "ats_lcd.h"
 #include "ats_si4732.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 
 mr_ui_t mr_ui;
 

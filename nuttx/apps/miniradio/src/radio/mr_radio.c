@@ -16,7 +16,7 @@
 #endif
 
 #include "mr_radio.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 #include "ats_si4732.h"
 
 mr_settings_t mr_cfg;

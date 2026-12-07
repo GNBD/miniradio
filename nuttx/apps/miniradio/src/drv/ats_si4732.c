@@ -18,7 +18,7 @@
 
 #include <arch/board/ats_mini_pins.h>
 
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 #include "ats_si4732.h"
 
 /* ---- AN332 명령 ---- */

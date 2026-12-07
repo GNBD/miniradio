@@ -21,7 +21,14 @@ CHK="${CHK:-$WORK/check}"
 CC="${CC:-xtensa-esp32s3-elf-gcc}"
 BOARD="$ROOT/boards/xtensa/esp32s3/ats-mini"
 DEFCONFIG="$BOARD/configs/radio/defconfig"
-HAL="$NUTTX/chip/esp-hal-3rdparty/components"
+# esp-hal-3rdparty는 빌드 후 arch/<arch>/src/<chip>/esp-hal-3rdparty 에 있다
+HAL=""
+for d in "$NUTTX/arch/xtensa/src/esp32s3/esp-hal-3rdparty" \
+         "$NUTTX/arch/xtensa/src/chip/esp-hal-3rdparty" \
+         "$NUTTX/chip/esp-hal-3rdparty"; do
+  if [ -d "$d/components" ]; then HAL="$d/components"; break; fi
+done
+[ -n "$HAL" ] || { echo "esp-hal-3rdparty 없음 (한 번 빌드하면 받아집니다)" >&2; exit 2; }
 
 command -v "$CC" >/dev/null || { echo "컴파일러 없음: $CC" >&2; exit 2; }
 [ -d "$NUTTX/include" ] || { echo "NuttX 트리 없음: $NUTTX" >&2; exit 2; }

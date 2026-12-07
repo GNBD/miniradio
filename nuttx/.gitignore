@@ -2,7 +2,9 @@
 nuttx/
 apps/nuttx-apps/
 *.o
+# *.bin 은 무시하지만 prebuilt/ 아래 이미지는 저장한다
 *.bin
+!prebuilt/*.bin
 *.elf
 *.map
 build/

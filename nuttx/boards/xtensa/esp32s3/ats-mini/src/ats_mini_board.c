@@ -34,7 +34,7 @@
 #include "esp32s3_spiflash_mtd.h"
 
 #include "ats_mini.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 
 extern struct pwm_lowerhalf_s *g_ats_bl_pwm;
 

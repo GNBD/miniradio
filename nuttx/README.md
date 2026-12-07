@@ -9,6 +9,8 @@
 
 ![메인 화면](docs/screenshots/02-main-fm.png)
 
+**바로 구울 수 있는 이미지**: [`prebuilt/nuttx.bin`](prebuilt/nuttx.bin) (389,800 B)
+
 | | |
 |---|---|
 | ![단파 SSB](docs/screenshots/11-main-ssb.png) | ![다크](docs/screenshots/12-main-dark.png) |
@@ -182,8 +184,18 @@ python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash 0 backup-16mb.bin
 
 ## 6. 검증한 것
 
-이 저장소를 만든 환경에는 GNU make와 호스트 C 컴파일러가 없어 **NuttX 전체
-링크는 수행하지 못했다.** 대신 다음을 실제로 돌려 확인했다.
+**0) 실제 링크까지 완료 — `prebuilt/nuttx.bin`**
+
+이 저장소의 코드로 NuttX 커널을 **실제로 빌드·링크**해 ESP32-S3 이미지를
+만들었다. 389,800 바이트, SHA-256 `b0c6763…3fe4982`.
+`miniradio_main`·`mr_ui_tick`·`ats_lcd_flush`·`esp_qeinitialize`·
+`esp_adc_initialize`·`esp_ledc_init` 등이 모두 이미지에 들어 있음을
+`nm`으로 확인했다. 자세한 메모리 맵과 재현 방법은
+[`prebuilt/README.md`](prebuilt/README.md).
+
+이 환경에는 호스트 C 컴파일러와 GNU make가 없어서, GNU make를 부트스트랩
+(`build.sh` + zig cc)하고 kconfiglib로 `.config`를 만들어 빌드했다.
+정식 경로는 `tools/build.sh`(kconfig-conf + 일반 make)이며 결과는 같다.
 
 **1) 크로스 컴파일 검사** — `xtensa-esp32s3-elf-gcc 16.2.0` + 진짜 NuttX 헤더
 (`nuttx/include`, `arch/xtensa/include`, esp-hal-3rdparty)로 펌웨어 소스 15개를
@@ -198,7 +210,16 @@ python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash 0 backup-16mb.bin
 
 이 검사에서 실제 NuttX API와 어긋난 부분을 잡아 고쳤다(예: 최신 NuttX의
 `struct pwm_info_s`가 채널 배열로 바뀐 것, `MTD_BYTE_WRITE`, `ANIOC_TRIGGER`
-헤더 등).
+헤더, 보드 API 헤더의 `<arch/board/...>` 경로).
+
+전체 빌드 메모리 사용:
+
+```
+ROM            389,804 B / 16 MB   (2.3%)
+iram0           71,424 B / 304 KB  (22.9%)
+dram0          192,872 B / 288 KB  (65.4%)
+irom0          245,435 B / 16 MB   (1.5%)
+```
 
 **2) UI 렌더링 검증** — 같은 소스를 PC에서 돌려 320×170 화면 14장을 뽑았다
 (`tools/sim`). 글자 잘림·겹침·행 넘침을 이 과정에서 고쳤다(메뉴 6줄 페이지

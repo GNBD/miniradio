@@ -13,7 +13,7 @@
 #include <nuttx/sensors/qencoder.h>
 
 #include "ats_input.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 
 static int      s_qe = -1;
 static int32_t  s_qe_last;

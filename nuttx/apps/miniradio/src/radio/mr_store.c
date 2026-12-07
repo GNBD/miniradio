@@ -9,7 +9,7 @@
 
 #include "mr_store.h"
 #include "mr_radio.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 
 #define STORE_MAGIC   0x4D524E58u     /* "MRNX" */
 #define STORE_VERSION 1

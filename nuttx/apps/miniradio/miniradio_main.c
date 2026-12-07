@@ -22,7 +22,7 @@
 
 #include "ats_lcd.h"
 #include "ats_input.h"
-#include "ats_mini_board.h"
+#include <arch/board/ats_mini_board.h>
 #include "mr_draw.h"
 #include "mr_gfx.h"
 #include "mr_radio.h"
