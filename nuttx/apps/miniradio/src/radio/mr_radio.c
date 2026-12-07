@@ -616,9 +616,14 @@ void mr_preset_save_current(int slot)
   p->band = (uint8_t)mr_cfg.band;
   p->mode = (uint8_t)mr_cfg.mode;
 
-  snprintf(p->name, sizeof(p->name), "%s %.1f", mr_band_name(),
-           mr_cfg.freq >= 30000000u ? (double)mr_cfg.freq / 1000000.0 :
-           (double)mr_cfg.freq / 1000.0);
+  {
+    uint32_t div = (mr_cfg.freq >= 30000000u) ? 1000000u : 1000u;
+    uint32_t whole = mr_cfg.freq / div;
+    uint32_t frac = (mr_cfg.freq % div) / (div / 100);
+
+    snprintf(p->name, sizeof(p->name), "%s %lu.%02lu", mr_band_name(),
+             (unsigned long)whole, (unsigned long)frac);
+  }
 }
 
 void mr_preset_recall(int slot)
@@ -1120,10 +1125,14 @@ bool mr_scan_step(void)
               pc->hz = s_scan_hz;
               pc->band = (uint8_t)mr_cfg.band;
               pc->mode = (uint8_t)mr_cfg.mode;
-              snprintf(pc->name, sizeof(pc->name), "%.2f",
-                       s_scan_hz >= 30000000u ?
-                       (double)s_scan_hz / 1000000.0 :
-                       (double)s_scan_hz / 1000.0);
+              {
+                uint32_t div = (s_scan_hz >= 30000000u) ? 1000000u : 1000u;
+                uint32_t whole = s_scan_hz / div;
+                uint32_t frac = (s_scan_hz % div) / (div / 100);
+
+                snprintf(pc->name, sizeof(pc->name), "%lu.%02lu",
+                         (unsigned long)whole, (unsigned long)frac);
+              }
               s_scan_saved++;
             }
         }

@@ -190,10 +190,10 @@ python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash 0 backup-16mb.bin
 컴파일. **15/15 통과, 경고 0건**(-Wall -Wextra 기준).
 
 ```
-  miniradio_main 2868 B   mr_gfx 16732 B   mr_fonts 44316 B   mr_ui 20072 B
-  mr_draw 18700 B         mr_radio 21660 B mr_store 2936 B    ats_si4732 10108 B
-  ats_ssb_patch 9820 B    ats_lcd 5072 B   ats_input 3400 B   esp32s3_bringup 3580 B
-  ats_mini_board 3832 B   esp32s3_boot 1216 B  mr_theme 1572 B
+  mr_fonts 44316 B   mr_radio 21552 B  mr_ui 20844 B     mr_draw 18708 B
+  mr_gfx 16732 B     ats_si4732 10108 B  ats_ssb_patch 9820 B  ats_lcd 5072 B
+  ats_mini_board 3696 B  esp32s3_bringup 3580 B  ats_input 3400 B
+  mr_store 2944 B    miniradio_main 2868 B  mr_theme 1572 B  esp32s3_boot 1216 B
 ```
 
 이 검사에서 실제 NuttX API와 어긋난 부분을 잡아 고쳤다(예: 최신 NuttX의

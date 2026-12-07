@@ -112,8 +112,8 @@ bool mr_store_save(void)
 
 void mr_store_mark_dirty(void)
 {
+  /* 디바운스 시각은 첫 변경 때 정해 두고, 연속 입력으로 미루지 않는다 */
   s_dirty = true;
-  s_dirty_at = 0;
 }
 
 bool mr_store_flush_due(uint32_t now_ms)
@@ -129,8 +129,14 @@ bool mr_store_flush_due(uint32_t now_ms)
       return false;
     }
 
+  if (now_ms == 0)
+    {
+      return false;
+    }
+
   if ((int32_t)(now_ms - s_dirty_at) >= 2000)
     {
+      s_dirty_at = 0;
       return mr_store_save();
     }
 

@@ -21,6 +21,26 @@ static const mr_theme_t *T;
 
 /* ---- 작은 도우미 ---- */
 
+/* 소수점을 쓰지 않는다: NuttX 기본 printf에 부동소수 지원이 없어도 되게 */
+
+static void fmt_hz(char *buf, size_t len, uint32_t hz, uint32_t div,
+                   unsigned decimals)
+{
+  uint32_t whole = hz / div;
+  uint32_t frac;
+
+  if (decimals == 0)
+    {
+      snprintf(buf, len, "%lu", (unsigned long)whole);
+      return;
+    }
+
+  frac = (hz % div) / (div / 100);
+
+  snprintf(buf, len, "%lu.%02lu", (unsigned long)whole,
+           (unsigned long)frac);
+}
+
 static int vcenter(int y, int h, const mr_font_t *f)
 {
   return y + (h - mr_text_h(f)) / 2 + 1;
@@ -130,15 +150,15 @@ static void fmt_freq(char *buf, size_t len)
 
   if (mr_cfg.mode == MR_MODE_FM)
     {
-      snprintf(buf, len, "%.2f", (double)f / 1000000.0);
+      fmt_hz(buf, len, f, 1000000, 2);
     }
   else if (mr_cfg.mode == MR_MODE_AM)
     {
-      snprintf(buf, len, "%u", (unsigned)(f / 1000));
+      snprintf(buf, len, "%lu", (unsigned long)(f / 1000));
     }
   else
     {
-      snprintf(buf, len, "%.2f", (double)f / 1000.0);
+      fmt_hz(buf, len, f, 1000, 2);
     }
 }
 
@@ -378,9 +398,9 @@ static void draw_dial(void)
   /* 양 끝 주파수 라벨 */
   if (mr_cfg.mode == MR_MODE_FM)
     {
-      snprintf(buf, sizeof(buf), "%.0f", (double)lo / 1000000.0);
+      snprintf(buf, sizeof(buf), "%lu", (unsigned long)(lo / 1000000));
       mr_text(x0, y + 10, &mr_font_tiny, buf, T->text3);
-      snprintf(buf, sizeof(buf), "%.0f", (double)hi / 1000000.0);
+      snprintf(buf, sizeof(buf), "%lu", (unsigned long)(hi / 1000000));
       mr_text_r(x1, y + 10, &mr_font_tiny, buf, T->text3);
     }
   else
@@ -649,9 +669,12 @@ static void draw_list(void)
 
           if (b->min_hz >= 1000000)
             {
-              snprintf(right, sizeof(right), "%.1f-%.1f",
-                       (double)b->min_hz / 1000000.0,
-                       (double)b->max_hz / 1000000.0);
+              char a[12];
+              char z[12];
+
+              fmt_hz(a, sizeof(a), b->min_hz, 1000000, 1);
+              fmt_hz(z, sizeof(z), b->max_hz, 1000000, 1);
+              snprintf(right, sizeof(right), "%s-%s", a, z);
             }
           else
             {
@@ -676,15 +699,23 @@ static void draw_list(void)
 
               if (p->mode == MR_MODE_FM)
                 {
-                  snprintf(right, sizeof(right), "%.2f FM",
-                           (double)p->hz / 1000000.0);
+                  {
+                    char f[12];
+
+                    fmt_hz(f, sizeof(f), p->hz, 1000000, 2);
+                    snprintf(right, sizeof(right), "%s FM", f);
+                  }
                 }
               else
                 {
-                  snprintf(right, sizeof(right), "%.2f %s",
-                           (double)p->hz / 1000.0,
-                           p->mode == MR_MODE_AM ? "AM" :
-                           p->mode == MR_MODE_LSB ? "LSB" : "USB");
+                  {
+                    char f[12];
+
+                    fmt_hz(f, sizeof(f), p->hz, 1000, 2);
+                    snprintf(right, sizeof(right), "%s %s", f,
+                             p->mode == MR_MODE_AM ? "AM" :
+                             p->mode == MR_MODE_LSB ? "LSB" : "USB");
+                  }
                 }
             }
         }

@@ -68,6 +68,8 @@ extra = {
     "CONFIG_ESP32S3_I2C": "1",
     "CONFIG_ESP32S3_I2C_PERIPH_MASTER_MODE": "1",
     "CONFIG_ESPRESSIF_I2C_PERIPH_MASTER_MODE": "1",
+    "CONFIG_ADC": "1",
+    "CONFIG_ESPRESSIF_ADC": "1",
 }
 for k, v in extra.items():
     out.append(f"#define {k} {v}")

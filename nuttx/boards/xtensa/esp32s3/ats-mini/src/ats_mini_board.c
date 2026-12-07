@@ -97,13 +97,6 @@ void ats_mini_backlight(uint8_t percent)
 
 int ats_mini_battery_mv(void)
 {
-  static int last = -1;
-
-  if (last >= 0)
-    {
-      return last;
-    }
-
   if (g_adc_fd < 0)
     {
 #ifdef CONFIG_ADC
@@ -130,10 +123,7 @@ int ats_mini_battery_mv(void)
 
   /* 1:1 분압 + 12 dB 감쇠 기준. 실측에 맞춰 mr_cfg.batt_cal로 보정한다. */
 
-  int mv = sample.am_data * 3300 / 4095 * 2;
-
-  last = mv;
-  return mv;
+  return sample.am_data * 3300 / 4095 * 2;
 #else
   return 0;
 #endif
