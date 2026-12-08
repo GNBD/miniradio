@@ -20,6 +20,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef MR_SIM
+#  include "esp_pthread.h"
+#  include "esp_heap_caps.h"
+#endif
+
 #include "lua.h"
 #include "lauxlib.h"
 #include "lualib.h"
@@ -1774,8 +1779,27 @@ static bool thread_start(mr_lua_sess_t *s)
   pthread_attr_init(&attr);
   pthread_attr_setstacksize(&attr, MR_LUA_STACK_SIZE);
 
+#ifndef MR_SIM
+  {
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+
+    cfg.stack_size       = MR_LUA_STACK_SIZE;
+    cfg.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    cfg.thread_name      = "mr_lua";
+    esp_pthread_set_cfg(&cfg);
+  }
+#endif
+
   ok = pthread_create(&s->tid, &attr, script_thread, s) == 0;
   pthread_attr_destroy(&attr);
+
+#ifndef MR_SIM
+  {
+    /* 다음 pthread는 기본 설정으로 */
+    esp_pthread_cfg_t def = esp_pthread_get_default_config();
+    esp_pthread_set_cfg(&def);
+  }
+#endif
 
   if (!ok)
     {

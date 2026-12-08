@@ -48,4 +48,6 @@ idf_component_register(
     esp-tls
     mbedtls
     vfs
+    pthread
+    heap
 )
