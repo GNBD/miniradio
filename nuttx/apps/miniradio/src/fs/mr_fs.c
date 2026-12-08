@@ -607,6 +607,14 @@ static void seed_samples(void)
   size_t o = 0;
   int i;
 
+  /* 첫 부팅에만 심는다. 이미 .trust 가 있으면 사용자가 지운 파일을 되살리지
+   * 않고, 고친 파일을 다시 신뢰 목록에 넣지도 않는다. */
+
+  if (mr_fs_exists(TRUST_FILE))
+    {
+      return;
+    }
+
   for (i = 0; i < NSAMPLES; i++)
     {
       snprintf(path, sizeof(path), MR_FS_ADDONS "/%s", g_samples[i].name);

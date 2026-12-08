@@ -226,7 +226,7 @@ python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash 0 backup-16mb.bin
 **0) 실제 링크까지 완료 — `prebuilt/nuttx.bin`**
 
 이 저장소의 코드로 NuttX 커널을 **실제로 빌드·링크**해 ESP32-S3 이미지를
-만들었다. 674,632 바이트, SHA-256 `6dc14ec…7287ff`(전체 값은
+만들었다. 674,632 바이트, SHA-256 `c72e90a…de52b`(전체 값은
 [`prebuilt/README.md`](prebuilt/README.md)).
 `miniradio_main`·`mr_lua_app_start`·`mr_addon_launch`·`lua_newstate`·
 `smart_initialize`·`setjmp`/`longjmp`·`ats_lcd_flush`·`esp_qeinitialize`·
