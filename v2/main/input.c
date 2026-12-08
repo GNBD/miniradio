@@ -134,11 +134,57 @@ void remote_tune_step(int steps)
     }
 }
 
+/* 메인 화면 상단 칩 선택 (0=튜닝, 1..5=칩). v1 과 같은 짧은 누름 동작. */
+static void tile_focus_adjust(int d)
+{
+    int slot = mode_slot(s_ui.mode);
+    switch (s_quick_cursor) {
+    case 1: {  /* BAND */
+        int n = (int)band_count;
+        set_band((s_ui.band_idx + d + n) % n);
+        break;
+    }
+    case 2: {  /* MODE */
+        int n = (band_table[s_ui.band_idx].default_mode == RADIO_MODE_FM)
+                    ? 1 : 3;
+        int cur = opt_sel(HMI_MENU, RM_MODE);
+        opt_apply(HMI_MENU, RM_MODE, (cur + d + n) % n);
+        break;
+    }
+    case 3: {  /* BW */
+        int n = bw_max() + 1;
+        int cur = opt_sel(HMI_MENU, RM_BW);
+        opt_apply(HMI_MENU, RM_BW, (cur + d + n) % n);
+        break;
+    }
+    case 4: {  /* STEP */
+        int n = step_count(slot) + 1;
+        int cur = opt_sel(HMI_MENU, RM_STEP);
+        opt_apply(HMI_MENU, RM_STEP, (cur + d + n) % n);
+        break;
+    }
+    case 5: {  /* VOL */
+        int32_t v = accel_counts(d);
+        if (v == 0) { v = d; }
+        audio_change_volume((int8_t)(v > 127 ? 127 : (v < -127 ? -127 : v)));
+        s_ui.volume = audio_get_volume();
+        mark_change();
+        break;
+    }
+    default:
+        break;
+    }
+    s_nav_ms = now_ms();
+    ui_draw_all(&s_ui);
+}
+
 void on_encoder(int d)
 {
     if (d == 0) {
         return;
     }
+    /* 애니메이션 중이면 입력 즉시 중단하고 최종 화면으로 간다 */
+    anim_cancel();
     uint32_t now = now_ms();
     s_last_input_ms = now;
     if (s_screen_off) {
@@ -147,6 +193,10 @@ void on_encoder(int d)
         return;
     }
     if ((int32_t)(now - s_input_lock) < 0) {
+        return;
+    }
+    if (s_hmi == HMI_TUNE && s_quick_cursor > 0) {
+        tile_focus_adjust(d);
         return;
     }
     if (s_hmi == HMI_TUNE && !s_seeking && s_radio_ok && s_ats != ATS_SEEK) {
@@ -223,16 +273,6 @@ void on_encoder(int d)
         slider_bright_draw();
         break;
     }
-    case HMI_HOME:
-        s_nav_ms = now;
-        s_home_sel = wrap(s_home_sel + d, APP_COUNT);
-        ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
-        break;
-    case HMI_MULTIMEDIA:
-        s_nav_ms = now;
-        s_mm_cursor = wrap(s_mm_cursor + d, MM_APP_COUNT);
-        ui_draw_multimedia(&s_ui, s_mm_cursor, g_mm_apps, MM_APP_COUNT);
-        break;
     case HMI_CLOCK:
     case HMI_WEATHER:
         s_nav_ms = now;
@@ -256,27 +296,11 @@ void on_encoder(int d)
                              s_spec_count, s_spec_count, s_spec_cursor, true);
         }
         break;
-    case HMI_QUICK:
-        s_nav_ms = now;
-        quick_move(d);
-        break;
-    case HMI_QUICKCFG:
-        s_nav_ms = now;
-        s_qcfg_cur = wrap(s_qcfg_cur + d, QA_COUNT);
-        if (s_qcfg_cur < s_qcfg_top) {
-            s_qcfg_top = s_qcfg_cur;
-        } else if (s_qcfg_cur >= s_qcfg_top + 5) {
-            s_qcfg_top = s_qcfg_cur - 5 + 1;
-        }
-        ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
-        break;
     case HMI_MENU:
         s_nav_ms = now;
         shell_move(d);
         break;
     case HMI_SET:
-        s_nav_ms = now;
-        side_move(&s_settings, UI_TAB_SET, d);
         break;
     case HMI_OPT:
         s_nav_ms = now;
@@ -395,6 +419,8 @@ void on_encoder(int d)
 void on_button(bool long_press)
 {
     uint32_t now = now_ms();
+    /* HOLD 진행 링이 떠 있었어도 이제 버튼이 떨어졌으므로 화면을 그린다 */
+    s_hold_ring = false;
     s_last_input_ms = now;
     s_nav_ms = now;
     if (s_screen_off) {
@@ -465,29 +491,6 @@ void on_button(bool long_press)
         }
         ui_draw_splash_app(s_splash_cursor, s_splash.on, s_splash.mode,
                            s_splash.callsign, s_splash.welcome);
-        return;
-    }
-    if (s_hmi == HMI_QUICKCFG) {
-        if (long_press) {
-            page_set();
-            return;
-        }
-        uint16_t bit = (uint16_t)(1u << s_qcfg_cur);
-        int cnt = quick_pop(s_quick_mask);
-        if (s_quick_mask & bit) {
-            if (cnt <= 1) {
-                toast("MIN 1");
-            } else {
-                s_quick_mask &= (uint16_t)~bit;
-            }
-        } else if (cnt >= QUICK_MAX) {
-            toast("MAX 6");
-        } else {
-            s_quick_mask |= bit;
-        }
-        storage_quick_t q = { .magic = STORAGE_MAGIC_QUICK, .mask = s_quick_mask };
-        storage_save_quick(&q);
-        ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
         return;
     }
     if (s_hmi == HMI_EIBI_CONFIRM) {
@@ -604,34 +607,24 @@ void on_button(bool long_press)
     switch (s_hmi) {
     case HMI_TUNE:
         if (long_press) {
-            quick_open();
-        } else {
+            /* 길게: 상단 칩 선택을 닫고 5x2 설정 메뉴로 */
+            if (s_quick_cursor != 0) {
+                s_quick_cursor = 0;
+            }
             page_menu();
+        } else {
+            /* 짧게: BAND -> MODE -> BW -> STEP -> VOL -> 튜닝 */
+            s_quick_cursor = (s_quick_cursor + 1) % 6;
+            s_nav_ms = now;
+            ui_draw_all(&s_ui);
         }
-        break;
-    case HMI_QUICK:
-        s_nav_ms = now;
-        quick_press(long_press);
-        break;
-    case HMI_QUICKCFG:
         break;
     case HMI_VOL:
         close_volume();
         break;
     case HMI_BRT:
-        s_hmi = HMI_MENU;
         s_nav_ms = now;
-        shell_redraw();
-        break;
-    case HMI_HOME:
-        launch_app(long_press ? app_find("radio") : s_home_sel);
-        break;
-    case HMI_MULTIMEDIA:
-        if (long_press) {
-            page_menu();
-        } else {
-            launch_mm_app(s_mm_cursor);
-        }
+        shell_return();
         break;
     case HMI_CLOCK:
         app_back();
@@ -656,34 +649,8 @@ void on_button(bool long_press)
         s_nav_ms = now;
         shell_press(long_press);
         break;
-    case HMI_SET: {
-        s_nav_ms = now;
-        int sid = settings_id_at(s_settings.cursor);
-        if (long_press) {
-            page_menu();
-        } else if (sid == ST_BACK) {
-            page_radio();
-        } else if (sid == ST_TIME) {
-            open_time_set();
-        } else if (sid == ST_WIFI) {
-            open_wifi_app();
-        } else if (sid == ST_EIBI) {
-            open_eibi_app();
-        } else if (sid == ST_QUICKSET) {
-            open_quick_cfg();
-        } else if (sid == ST_ABOUT) {
-            open_about();
-        } else if (sid == ST_BRIGHT) {
-            options_open(HMI_SET, ST_BRIGHT_MENU);
-        } else if (sid >= ST_MOD_A && sid <= ST_MOD_H) {
-            if (!mod_runtime_settings_event(sid)) {
-                toast("NO MOD");
-            }
-        } else {
-            options_open(HMI_SET, sid);
-        }
+    case HMI_SET:
         break;
-    }
     case HMI_OPT:
         s_nav_ms = now;
         if (long_press && s_opt_page == HMI_MENU &&

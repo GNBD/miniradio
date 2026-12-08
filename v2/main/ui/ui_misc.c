@@ -28,14 +28,9 @@ void ui_draw_time_set(int year, int month, int day, int hour, int minute,
 {
     display_fill_screen(UI_BG);
 
-    display_fill_round_rect(8, 5, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 7, "SET DATE/TIME", DISPLAY_FONT_TINY, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-
     char buf[16];
     snprintf(buf, sizeof(buf), "UTC%+d", utc_min / 60);
-    display_draw_text(310, 7, buf, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
-                      DISPLAY_DATUM_TR);
+    ui_page_header("Date & time", buf);
 
     panel(16, 36, 288, 74, 18, UI_PANEL, UI_LINE);
 
@@ -246,41 +241,36 @@ void ui_draw_splash_app(int cursor, bool on, int mode, const char *callsign,
                         const char *welcome)
 {
     display_fill_screen(UI_BG);
+    ui_page_header("Splash", "power-on screen");
 
-    display_fill_round_rect(8, 5, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 7, "SPLASH", DISPLAY_FONT_TINY, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-    display_draw_text(UI_W - 8, 7, "power-on screen", DISPLAY_FONT_TINY,
-                      UI_MUTED, UI_BG, DISPLAY_DATUM_TR);
-    display_fill_rect(0, HDR_LINE_Y, UI_W, 1, UI_LINE);
-
-    const char *labels[4] = {"SPLASH", "MODE", "CALLSIGN", "WELCOME"};
+    const char *labels[4] = {"Splash", "Mode", "Callsign", "Welcome"};
     char v0[8];
     snprintf(v0, sizeof(v0), "%s", on ? "ON" : "OFF");
     const char *values[4];
     values[0] = v0;
     values[1] = (mode == 1) ? "WELCOME" : "CALLSIGN";
-    values[2] = (callsign && callsign[0]) ? callsign : "(none)";
-    values[3] = (welcome && welcome[0]) ? welcome : "(none)";
+    values[2] = (callsign && callsign[0]) ? callsign : "not set";
+    values[3] = (welcome && welcome[0]) ? welcome : "not set";
 
     for (int i = 0; i < 4; ++i) {
-        int y = 26 + i * 30;
+        int y = 24 + i * 33;
         bool cur = (i == cursor);
+        uint16_t fill = cur ? UI_HSEL : UI_PANEL;
+        display_fill_round_rect(6, (int16_t)y, UI_W - 12, 30, 12, fill);
         if (cur) {
-            display_fill_round_rect(8, (int16_t)y, UI_W - 16, 26, 9, UI_HSEL);
-            display_fill_round_rect(12, (int16_t)(y + 8), 3, 10, 1, UI_ACC);
+            display_draw_round_rect(6, (int16_t)y, UI_W - 12, 30, 12, UI_ACC);
         }
-        display_draw_text(24, (int16_t)(y + 4), labels[i], DISPLAY_FONT_SMALL,
-                          cur ? UI_FG : UI_ACC_HI, cur ? UI_HSEL : UI_BG,
+        display_draw_text(20, (int16_t)(y + 6), labels[i],
+                          DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG, fill,
                           DISPLAY_DATUM_TL);
         char vb[48];
-        fit_text(vb, sizeof(vb), values[i], DISPLAY_FONT_TINY, 150);
-        display_draw_text(UI_W - 14, (int16_t)(y + 7), vb, DISPLAY_FONT_TINY,
-                          cur ? UI_FG : UI_MUTED, cur ? UI_HSEL : UI_BG,
+        fit_text(vb, sizeof(vb), values[i], DISPLAY_FONT_SMALL, 150);
+        display_draw_text(UI_W - 20, (int16_t)(y + 6), vb,
+                          DISPLAY_FONT_SMALL, cur ? UI_FG : UI_MUTED, fill,
                           DISPLAY_DATUM_TR);
     }
 
-    display_draw_text(UI_W / 2, UI_H - 8,
+    display_draw_text(UI_W / 2, UI_H - 9,
                       "turn: select   press: ok   hold: back",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
 }
@@ -334,7 +324,8 @@ void ui_draw_confirm(const char *title, const char *msg, bool yes)
             display_draw_round_rect((int16_t)x, 96, 104, 22, 10, UI_LINE);
         }
         display_draw_text((int16_t)(x + 52), 102, opts[i], DISPLAY_FONT_SMALL,
-                          UI_FG, cur ? UI_ACC : UI_CELL, DISPLAY_DATUM_TC);
+                          cur ? 0xFFFF : UI_FG, cur ? UI_ACC : UI_CELL,
+                          DISPLAY_DATUM_TC);
     }
 
     display_draw_text(UI_W / 2, UI_H - 12,
@@ -347,15 +338,11 @@ void ui_draw_about(const char *version, const char *idf, const char *build,
 {
     display_fill_screen(UI_BG);
 
-    display_fill_round_rect(8, 5, 3, 12, 1, UI_ACC);
-    const char *title = (page == 0) ? "GITHUB"
-                       : (page == 1) ? "ABOUT" : "LICENSES";
-    display_draw_text(16, 7, title, DISPLAY_FONT_TINY, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
+    const char *title = (page == 0) ? "GitHub"
+                       : (page == 1) ? "About" : "Licenses";
     char pg[16];
     snprintf(pg, sizeof(pg), "%d/3", page + 1);
-    display_draw_text(UI_W - 16, 7, pg, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
-                      DISPLAY_DATUM_TR);
+    ui_page_header(title, pg);
 
     panel(6, 24, 308, 128, 14, UI_PANEL, UI_LINE);
 

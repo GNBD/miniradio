@@ -98,24 +98,6 @@ void power_save_set(bool on)
     wifi_update_tx_power();
 }
 
-const ui_app_t g_apps[] = {
-    { "radio",   "RADIO",   "FM", DISPLAY_FONT_SMALL, true,  app_open_radio },
-    { "clock",   "CLOCK",   "12", DISPLAY_FONT_SMALL, false, app_open_clock },
-    { "weather", "WEATHER", "WX", DISPLAY_FONT_TINY,  false, app_open_weather },
-};
-
-/* MORE 타일 목록 (홈 APPS와 별도, 메뉴 → MORE에서 진입) */
-const ui_app_t g_mm_apps[] = {
-    { "weather", "WEATHER", "WX", DISPLAY_FONT_TINY,  false, app_open_weather },
-    { "clock",   "CLOCK",   "12", DISPLAY_FONT_SMALL, false, app_open_clock },
-    { "decode",  "DECODE",  "DC", DISPLAY_FONT_SMALL, false, app_open_decode },
-};
-
-
-
-
-
-
 int mode_slot(radio_mode_t m)
 {
     return (m == RADIO_MODE_FM) ? 0 : (m == RADIO_MODE_AM ? 1 : 2);
@@ -380,11 +362,6 @@ static bool redraw_overlay_page(void)
             shell_draw();
         }
         return true;
-    case HMI_SET:
-        settings_build();
-        ui_draw_radio_panel(&s_ui);
-        ui_draw_side_list(UI_TAB_SET, &s_settings, &s_ui);
-        return true;
     case HMI_FAV:
         ui_draw_radio_panel(&s_ui);
         fav_side_draw();
@@ -395,14 +372,6 @@ static bool redraw_overlay_page(void)
         return true;
     case HMI_OPT:
         ui_draw_options(&s_opt);
-        return true;
-    case HMI_QUICK:
-        if (!anim_busy()) {
-            quick_draw();
-        }
-        return true;
-    case HMI_QUICKCFG:
-        ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
         return true;
     case HMI_VOL:
         slider_volume_draw(&s_ui);
@@ -491,7 +460,7 @@ static void ble_volume_osd(void)
 {
     s_ui.volume = audio_get_volume();
     if (s_hmi == HMI_TUNE) {
-        open_volume(false);
+        open_brightness();
     } else if (s_hmi == HMI_VOL) {
         s_vol_ms = now_ms();
         slider_volume_draw(&s_ui);
@@ -1145,18 +1114,12 @@ void app_main(void)
             s_freq_dirty = false;
             if (s_hmi == HMI_MENU) {
                 shell_draw();
-            } else if (s_hmi == HMI_SET) {
-                settings_build();
-                ui_draw_radio_panel(&s_ui);
-                ui_draw_side_list(UI_TAB_SET, &s_settings, &s_ui);
             } else if (s_hmi == HMI_FAV) {
                 ui_draw_radio_panel(&s_ui);
                 fav_side_draw();
             } else if (s_hmi == HMI_ATS_LIST) {
                 ui_draw_radio_panel(&s_ui);
                 ats_side_draw();
-            } else if (s_hmi == HMI_HOME) {
-                ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
             } else if (s_hmi == HMI_CLOCK) {
                 ui_draw_clock(&s_ui);
             } else if (s_hmi == HMI_WEATHER) {
@@ -1261,7 +1224,7 @@ void app_main(void)
                 st_ms = now;
                 if (s_hmi == HMI_TUNE) {
                     ui_draw_all(&s_ui);
-                } else if (s_hmi == HMI_MENU || s_hmi == HMI_SET ||
+                } else if (s_hmi == HMI_MENU ||
                            s_hmi == HMI_FAV || s_hmi == HMI_ATS_LIST) {
                     /* 커스텀 UI 는 패널 재그림 시 화면 전체를 다시 그리므로
                        EIBI 갱신마다 깜빡임 -> 커스텀 모드에서는 redraw 하지 않고
@@ -1325,13 +1288,8 @@ void app_main(void)
             close_volume();
         }
         if (s_hmi == HMI_BRT && (now - s_vol_ms) > VOL_TIMEOUT) {
-            s_hmi = HMI_MENU;
             s_nav_ms = now;
-            shell_redraw();
-        }
-        if (s_hmi == HMI_QUICK && (int32_t)(now - s_nav_ms) > OPT_TIMEOUT) {
-            s_hmi = HMI_TUNE;
-            ui_draw_all(&s_ui);
+            shell_return();
         }
         if (s_hmi == HMI_OPT) {
             if ((int32_t)(now - s_nav_ms) > OPT_TIMEOUT) {
@@ -1340,11 +1298,6 @@ void app_main(void)
         } else if (s_hmi == HMI_MENU &&
                    (int32_t)(now - s_nav_ms) > MENU_IDLE_MS * 6) {
             page_radio();
-        } else if (s_hmi == HMI_SET && (int32_t)(now - s_nav_ms) > MENU_IDLE_MS) {
-            page_radio();
-        } else if (s_hmi == HMI_MULTIMEDIA &&
-                   (int32_t)(now - s_nav_ms) > MENU_IDLE_MS) {
-            page_menu();
         } else if ((s_hmi == HMI_FAV || s_hmi == HMI_ATS_LIST) &&
                    (int32_t)(now - s_nav_ms) > LIST_IDLE_MS) {
             list_cancel();
@@ -1354,21 +1307,12 @@ void app_main(void)
             (now - s_last_input_ms) >= (uint32_t)s_screen_sec * 1000u) {
             display_set_backlight(false);
             s_screen_off = true;
-            if (s_hmi == HMI_QUICK) {
-                s_hmi = HMI_TUNE;
-            }
-        }
-        if (s_screen_off) {
-            /* 화면 꺼짐 해제: 엔코더/버튼 입력 시 복귀 (on_encoder/on_button에서 처리) */
-            if (s_hmi == HMI_QUICK) {
-                s_hmi = HMI_TUNE;
-            }
         }
         if (s_toast[0] && (int32_t)(now - s_toast_ms) > TOAST_TIME) {
             s_toast[0] = '\0';
             if (s_hmi == HMI_TUNE || s_hmi == HMI_SEEK) {
                 ui_draw_hint(&s_ui, NULL);
-            } else if (s_hmi == HMI_MENU || s_hmi == HMI_SET) {
+            } else if (s_hmi == HMI_MENU) {
                 page_redraw();
             } else if (s_hmi == HMI_OPT) {
                 ui_draw_options(&s_opt);
@@ -1384,20 +1328,12 @@ void app_main(void)
                 fav_side_draw();
             } else if (s_hmi == HMI_ATS_LIST) {
                 ats_side_draw();
-            } else if (s_hmi == HMI_HOME) {
-                ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
-            } else if (s_hmi == HMI_MULTIMEDIA) {
-                ui_draw_multimedia(&s_ui, s_mm_cursor, g_mm_apps, MM_APP_COUNT);
             } else if (s_hmi == HMI_CLOCK) {
                 ui_draw_clock(&s_ui);
             } else if (s_hmi == HMI_VOL) {
                 slider_volume_draw(&s_ui);
             } else if (s_hmi == HMI_BRT) {
                 slider_bright_draw();
-            } else if (s_hmi == HMI_QUICK) {
-                quick_draw();
-            } else if (s_hmi == HMI_QUICKCFG) {
-                ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
             } else if (s_hmi == HMI_EIBI) {
                 ui_draw_eibi_app(s_eibi_cursor, eibi_available(),
                                  eibi_record_count());

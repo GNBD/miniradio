@@ -20,118 +20,6 @@
 #include "decode.h"
 #include "ui_int.h"
 
-void ui_draw_home(const ui_state_t *s, int cursor, const ui_app_t *apps,
-                  int count)
-{
-    display_fill_screen(UI_BG);
-
-    display_fill_round_rect(8, 7, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 6, "APPS", DISPLAY_FONT_SMALL, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-    if (s->clock[0]) {
-        display_draw_text(UI_W / 2, 6, s->clock, DISPLAY_FONT_SMALL, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-    }
-    draw_status_right(s, UI_W);
-    display_fill_rect(0, 26, UI_W, 1, UI_LINE);
-
-    if (count <= 0) {
-        return;
-    }
-
-    const int cols = 3;
-    const int rows = (count + cols - 1) / cols;
-    const int icon = (rows <= 1) ? 64 : 46;
-    const int step = UI_W / cols;
-    const int y0 = (rows <= 1) ? 44 : 36;
-    const int row_h = (rows <= 1) ? 0 : 60;
-
-    for (int i = 0; i < count; ++i) {
-        int cx = step / 2 + (i % cols) * step;
-        int x = cx - icon / 2;
-        int y = y0 + (i / cols) * row_h;
-        bool sel = (i == cursor);
-
-        panel(x - 3, y - 3, icon + 6, icon + 6, 18,
-              sel ? UI_HSEL : UI_BG, sel ? UI_ACC : UI_LINE);
-        panel(x, y, icon, icon, 16, UI_PANEL, sel ? UI_ACC_HI : UI_LINE);
-
-        const char *g = apps[i].glyph;
-        display_font_t gf = (display_font_t)apps[i].glyph_font;
-        int gw = display_text_width(g, gf);
-        int gh = display_font_height(gf);
-        display_draw_text((int16_t)(cx - gw / 2),
-                          (int16_t)(y + icon / 2 - gh / 2), g, gf,
-                          sel ? UI_FG : UI_MUTED, UI_PANEL, DISPLAY_DATUM_TL);
-
-        char name[20];
-        fit_text(name, sizeof(name), apps[i].name, DISPLAY_FONT_TINY,
-                 step - 8);
-        display_draw_text(cx, y + icon + 6, name, DISPLAY_FONT_TINY,
-                          sel ? UI_FG : UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
-    }
-
-    display_draw_text(UI_W / 2, 160,
-                      "turn: select   press: open   hold: radio",
-                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
-}
-
-/* MULTIMEDIA: 안드로이드 스타일 가로 타일 그리드 (2x2) */
-void ui_draw_multimedia(const ui_state_t *s, int cursor, const ui_app_t *apps,
-                        int count)
-{
-    display_fill_screen(UI_BG);
-
-    display_fill_round_rect(8, 7, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 6, "MORE", DISPLAY_FONT_SMALL, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-    if (s->clock[0]) {
-        display_draw_text(UI_W / 2, 6, s->clock, DISPLAY_FONT_SMALL, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-    }
-    draw_status_right(s, UI_W);
-    display_fill_rect(0, 26, UI_W, 1, UI_LINE);
-
-    const int cols = 2;
-    const int tw = 146, th = 58, gx = 8, gy = 6, x0 = 10, y0 = 32;
-    const int max_show = 4;
-
-    for (int i = 0; i < count && i < max_show; ++i) {
-        int x = x0 + (i % cols) * (tw + gx);
-        int y = y0 + (i / cols) * (th + gy);
-        bool sel = (i == cursor);
-
-        panel(x, y, tw, th, 10, sel ? UI_HSEL : UI_PANEL,
-              sel ? UI_ACC : UI_LINE);
-
-        /* 좌측 아이콘 박스 */
-        const int isz = 40;
-        const int ix = x + 9, iy = y + (th - isz) / 2;
-        display_fill_round_rect(ix, iy, isz, isz, 9,
-                                sel ? UI_ACC : UI_TRACK);
-        const char *g = apps[i].glyph;
-        display_font_t gf = (display_font_t)apps[i].glyph_font;
-        int gw = display_text_width(g, gf);
-        int gh = display_font_height(gf);
-        display_draw_text((int16_t)(ix + isz / 2 - gw / 2),
-                          (int16_t)(iy + isz / 2 - gh / 2), g, gf,
-                          sel ? UI_BG : UI_ACC_HI, sel ? UI_ACC : UI_TRACK,
-                          DISPLAY_DATUM_TL);
-
-        /* 우측 라벨 */
-        char name[24];
-        fit_text(name, sizeof(name), apps[i].name, DISPLAY_FONT_SMALL,
-                 tw - 76);
-        display_draw_text(ix + isz + 18, y + th / 2, name,
-                          DISPLAY_FONT_SMALL, UI_FG,
-                          sel ? UI_HSEL : UI_PANEL, DISPLAY_DATUM_ML);
-    }
-
-    display_draw_text(UI_W / 2, 160,
-                      "turn: select   press: open   hold: back",
-                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
-}
-
 void ui_draw_setup_welcome(const char *name, const char *version,
                            int step, int total, int selected)
 {
@@ -212,7 +100,7 @@ void ui_draw_clock(const ui_state_t *s)
     }
     display_draw_text(UI_W / 2, 126, "LOCAL TIME", DISPLAY_FONT_TINY,
                       UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
-    display_draw_text(UI_W / 2, 160, "press: apps   hold: radio",
+    display_draw_text(UI_W / 2, 160, "hold: settings",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
 }
 

@@ -52,6 +52,7 @@ extern int      s_scan_top;
 extern volatile uint32_t s_radio_draw_seq;
 extern int16_t  s_utc_min;
 extern int      s_cpu_mhz;
+extern int      s_quick_cursor;   /* 0 = 튜닝, 1..5 = 상단 칩 선택 */
 extern uint32_t now_ms(void);
 extern uint16_t s_quick_mask;
 extern uint16_t s_sleep_min;
@@ -63,25 +64,40 @@ extern const char *const QA_LABELS[];
 #define UI_QUICK_MAX 6
 #define UI_QA_COUNT  13
 
-#define HDR_H        22
-#define HDR_LINE_Y   21
+#define HDR_H        17
+#define HDR_LINE_Y   16
 #define META_CLEAR_W 104
 
-#define HERO_X       6
-#define HERO_Y       56
-#define HERO_W       308
-#define HERO_H       62
+/* 메인 화면 세로 배분 (320x170)
+ *   0..16   상단 바 (시계 / 배터리 / 링크)
+ *   18..43  칩 5개 (BAND MODE BW STEP VOL)
+ *   45..103 히어로 카드 (STEREO, 큰 주파수, 모드 알약, RDS/EiBi 줄)
+ *   104..135 RSSI / SNR 미터
+ *   136..149 주파수 눈금 자
+ *   150..168 하단 실제 값 스트립 */
+#define CHIP_Y       18
+#define CHIP_H       26
 
-#define META_Y       90
+#define HERO_X       6
+#define HERO_Y       45
+#define HERO_W       308
+#define HERO_H       58
+
+#define META_Y       92
 #define META_H       16
 
 #define SIG_X        6
-#define SIG_Y        108
+#define SIG_Y        104
 #define SIG_W        308
-#define SIG_H        30
+#define SIG_H        32
 
-#define RDS_Y        142
-#define RDS_H        20
+#define RULER_Y      136
+#define RULER_H      14
+#define STRIP_Y      150
+#define STRIP_H      18
+
+#define RDS_Y        87
+#define RDS_H        16
 
 #define CP_W         224
 
@@ -103,6 +119,7 @@ void draw_header_tabs(ui_tab_t tab, const ui_state_t *s);
 void draw_header_msg(const ui_state_t *s);
 void ui_fmt_freq(const ui_state_t *s, char *num, size_t n, const char **unit);
 void ui_fmt_step(const ui_state_t *s, char *buf, size_t n);
+void ui_page_header(const char *title, const char *right);
 
 #ifdef __cplusplus
 }

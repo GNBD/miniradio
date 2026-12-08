@@ -1,8 +1,9 @@
 # miniradio v2 — UI
 
-320x170 panel, encoder + one push button. Short press = enter, long press =
-back. Everything on screen is a live value from the radio/board state; there
-are no placeholder badges or decorative labels.
+320x170 panel, encoder + one push button. Short press cycles the top tiles on
+the main screen (then goes back to tuning); long press opens Settings.
+Everything on screen is a live value from the radio/board state; there are no
+placeholder badges or decorative labels.
 
 Screenshots: [`screenshots/`](screenshots/).
 
@@ -11,13 +12,19 @@ Screenshots: [`screenshots/`](screenshots/).
 | Area | Content |
 |---|---|
 | top bar | clock, seek/error message, sleep timer, battery, Wi-Fi, BLE state |
-| tile row | `BAND`, `MODE`, `BW`, `STEP`, `VOL` |
-| hero card | `STEREO`/`MONO` badge (FM), preset number, mode pill, large frequency, RDS text (FM) or EiBi station name (AM/SSB/SW) |
-| meters | RSSI (dBuV) and SNR (dB) bars, `Bottom bar` setting switches to the band map |
+| tile row | `BAND`, `MODE`, `BW`, `STEP`, `VOL` — five live tiles |
+| hero card | `STEREO`/`MONO` badge (FM), preset number, mode pill, large centred frequency with its unit, and a 16 px RDS text line (FM) or EiBi station line (AM/SSB/SW) |
+| meters | RSSI (dBuV) and SNR (dB) bars |
+| dial ruler | band min/max labels, ticks and a needle at the current frequency |
 | strip | `AGC`, `SM`, `AVC`, `SQ`, de-emphasis |
 
-Turning the encoder tunes; pressing it opens Settings; holding it opens the
-quick popup.
+Turning the encoder tunes. A short press focuses the tiles in turn
+(`BAND` → `MODE` → `BW` → `STEP` → `VOL` → tuning): the focused tile gets the
+accent outline and the encoder then changes that value. A long press opens the
+5x2 Settings grid.
+
+The unit (`MHz`/`kHz`) sits at the frequency baseline and the RDS/EiBi line is
+one full line below it, so the two never collide in any band or mode.
 
 ## Settings (5x2 grid)
 
@@ -29,8 +36,8 @@ the top right:
 | 1 | Radio, Tune, Audio, Display, Network, BT, Presets, Tools, System, Decode |
 | 2 | Clock, Weather |
 
-Short press opens a category (slide-in transition), long press returns to the
-radio screen.
+Short press opens a category (ease-out slide), long press returns to the radio
+screen.
 
 ## Category pages
 
@@ -45,41 +52,65 @@ SSB, AVC/SM/line filter only in AM, ATS/RDS only in FM).
 | Tune | Seek, Scan, ATS (FM), ATS list > |
 | Audio | Volume (slider), AGC, AVC (AM), Soft mute (AM), Line filter (AM), Squelch |
 | Display | Brightness (slider), Auto brightness, Theme, Animations, Screen off, Bottom bar, Signal rate |
-| Network | Wi-Fi >, Scan > |
+| Network | Wi-Fi > |
 | Bluetooth | Bluetooth switch, Paired reset > |
 | Presets | Store station, Favorites >, ATS list > |
-| Tools | EiBi >, Splash >, Quick menu >, About > |
+| Tools | EiBi >, Splash >, About > |
 | System | Battery, CPU, Time >, UTC offset, Unit, Power save |
 | Decode | Decoder > |
 | Clock / Weather | launch the app |
 
 `>` rows open the matching screen (Wi-Fi access point list, time set,
-favorites, EiBi, splash, quick menu, about, decoder, clock, weather). Their
-long press returns one step, to the category.
+favorites, EiBi, splash, about, decoder, clock, weather). Their long press
+returns to the category.
+
+Every row carries its own option id (`RM_*` for radio settings, `ST_*` for
+system settings, `PG_*` for sub screens), so the label, the live value and the
+screen it opens always belong to the same id.
 
 Value rows open the option sheet for that setting; the slider rows open the
-level overlay.
+level pill.
 
-## Quick popup (3x2)
+## Option sheet
 
-Six tiles from the quick action set (Volume, ATS list, Favorites, Screen off,
-Seek, Scan, ATS run, RDS, Stereo, Band, Step, BW, Settings). Encoder moves,
-short press runs, long press closes. The set itself is edited under
-Tools > Quick menu.
+A rounded sheet over the category: 16 px title, page counter, and one card row
+per option. The selected row is drawn in the accent colour with white text;
+the applied value keeps a small dot. Slider options (BFO, squelch, sleep,
+screen-off, brightness level) show a track with min/max labels instead.
 
 ## Sliders
 
-Volume: rounded vertical bar on the right with speaker icon and value.
-Brightness: rounded horizontal bar over the card area with sun icon and value.
-Both change live while turning and close on press (or after the idle timeout).
+Volume and brightness share one top horizontal pill that sits on the tile row
+(the header and the frequency card stay visible): icon, label, track, knob and
+the live value. Both change live while turning and close on press (or after
+the idle timeout).
+
+## Favorites / ATS list
+
+Full-screen card lists: name, frequency/band/mode line, four cards per page,
+the current row outlined in the accent colour. Short press tunes, long press
+stores/deletes on Favorites, long press deletes on the ATS list, and the
+`BACK` row returns to the radio.
+
+## Decoder overlay
+
+While a decoder is running, the area below the frequency card (meters and
+ruler) becomes the decoder overlay; the frequency stays visible above it.
+
+* `CW` / `RTTY`: mode, link state and GPIO, signal bar and the decoded text.
+* `SSTV`: mode, state and a slow-scan image area filled from the received
+  ADC envelope (`WAIT` until samples arrive).
+
+Turning changes the GPIO, a short press cycles the mode, a long press exits.
+Leaving returns straight to the 5x2 Settings grid.
 
 ## Animations
 
-`Display > Animations` (stored in NVS, default on) switches the light
-transitions: menu slide (3 frames), popup rise (3 frames) and the boot
-transition from the splash to the main screen. Frames are drawn one per main
-loop tick with a clip region, so encoder input is never held back; with the
-switch off every screen is drawn in one pass.
+`Display > Animations` (stored in NVS, default on) switches the transitions:
+menu slide (12 frames, 14 ms per frame, ease-out) and the boot transition from
+the splash to the main screen. Frames are drawn with a clip region, so encoder
+input is never held back and any button/encoder event cancels the transition
+on the next tick; with the switch off every screen is drawn in one pass.
 
 ## Boot
 
@@ -95,7 +126,9 @@ used for Wi-Fi passwords, splash text and the weather place.
 
 ## Off-screen work
 
-`ui_shell.c` implements the grid, category pages, popup, sliders and the
-animation engine on top of the v1 drawing helpers (`ui_core`, `ui_list`,
-`ui_dx`). Radio, storage, Wi-Fi, BLE, RDS, EiBi, decode, splash and the web UI
-are the v1 modules unchanged.
+`ui_shell.c` implements the grid, category pages, the option sheet, the
+sliders and the animation engine on top of the v1 drawing helpers (`ui_core`,
+`ui_list`, `ui_dx`). Radio, storage, Wi-Fi, BLE, RDS, EiBi, decode, splash and
+the web UI are the v1 modules unchanged. The old app grid / MORE list and the
+old settings list have been removed; every screen is reached from the 5x2
+grid and every return path goes back into it.

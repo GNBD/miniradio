@@ -102,15 +102,6 @@ void open_splash_keypad(int welcome)
     ui_draw_keypad(&s_kp);
 }
 
-void open_quick_cfg(void)
-{
-    s_qcfg_cur = 0;
-    s_qcfg_top = 0;
-    s_hmi = HMI_QUICKCFG;
-    s_nav_ms = now_ms();
-    ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
-}
-
 void keypad_move(int d)
 {
     s_kp.cursor = wrap(s_kp.cursor + d, UI_KEY_COUNT);

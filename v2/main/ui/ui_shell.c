@@ -7,9 +7,8 @@
  *   - 5x2 page-turned category grid (Settings top level)
  *   - category pages: rounded card rows with icon, label, subtitle and
  *     the live value / toggle / chevron
- *   - 3x2 quick popup overlay
- *   - rounded level sliders for volume / brightness
- *   - small non-blocking animation engine (menu slide, popup rise)
+ *   - rounded level sliders for volume / brightness (top pill)
+ *   - small non-blocking animation engine (ease-out slide)
  *
  * Everything shown here is a live value taken from the radio/board state;
  * there are no decorative badges.
@@ -58,7 +57,7 @@ enum {
 
 enum {
     PG_WIFI = 0, PG_TIME, PG_FAV, PG_ATS, PG_EIBI, PG_SPLASH,
-    PG_QSET, PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
+    PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
 };
 
 typedef struct {
@@ -106,7 +105,7 @@ static const sh_entry_t R_AUDIO[] = {
     ITEM("Volume",    "Speaker level",  SH_VOL, 0),
     ITEM("AGC",       "Automatic gain", SH_OPT, RM_AGC),
     ITEMR("AVC",      "AM/SSB max gain", SH_OPT, RM_AVC, REQ_AM),
-    ITEMSR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AM),
+    ITEMR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AM),
     ITEMR("Line filter", "AM audio filter", SH_TGL, TG_LINEFLT, REQ_AM),
     ITEM("Squelch",   "RSSI / SNR mute", SH_OPT, RM_SQUELCH),
 };
@@ -123,7 +122,6 @@ static const sh_entry_t R_DISPLAY[] = {
 
 static const sh_entry_t R_NET[] = {
     ITEM("Wi-Fi",     "Access point / station", SH_PAGE, PG_WIFI),
-    ITEM("Scan",      "Nearby networks", SH_PAGE, PG_WIFI),
 };
 
 static const sh_entry_t R_BLE[] = {
@@ -140,16 +138,15 @@ static const sh_entry_t R_PRESET[] = {
 static const sh_entry_t R_TOOLS[] = {
     ITEM("EiBi",      "Shortwave schedule", SH_PAGE, PG_EIBI),
     ITEM("Splash",    "Startup screen", SH_PAGE, PG_SPLASH),
-    ITEM("Quick menu", "Popup actions", SH_PAGE, PG_QSET),
     ITEM("About",     "Version and build", SH_PAGE, PG_ABOUT),
 };
 
 static const sh_entry_t R_SYSTEM[] = {
-    ITEM("Battery",   "Status battery view", SH_OPT, ST_BATT),
-    ITEM("CPU",       "Core clock", SH_OPT, ST_CPU),
+    ITEMSR("Battery",   "Status battery view", SH_OPT, ST_BATT, REQ_ANY),
+    ITEMSR("CPU",       "Core clock", SH_OPT, ST_CPU, REQ_ANY),
     ITEM("Time",      "Set clock", SH_PAGE, PG_TIME),
-    ITEM("UTC offset", "Local time zone", SH_OPT, ST_UTC),
-    ITEM("Unit",      "MHz / kHz", SH_OPT, ST_UNIT),
+    ITEMSR("UTC offset", "Local time zone", SH_OPT, ST_UTC, REQ_ANY),
+    ITEMSR("Unit",      "MHz / kHz", SH_OPT, ST_UNIT, REQ_ANY),
     ITEM("Power save", "Lower clock and light", SH_TGL, TG_PSAVE),
 };
 
@@ -203,6 +200,11 @@ static uint8_t  s_anim_kind;
 static uint8_t  s_anim_step;
 static uint32_t s_anim_t0;
 
+/* 12프레임 x 14 ms = 168 ms. 눈으로 따라갈 수 있는 길이지만
+   엔코더/버튼 입력이 오면 다음 틱에 바로 중단된다. */
+#define ANIM_FRAMES    12
+#define ANIM_FRAME_MS  14
+
 void anim_begin(int kind)
 {
     if (!s_anim_on) {
@@ -211,8 +213,8 @@ void anim_begin(int kind)
     }
     s_anim_kind = (uint8_t)kind;
     s_anim_step = 0;
-    /* 첫 프레임은 다음 틱(10~20ms 뒤)에 바로 그린다 */
-    s_anim_t0 = now_ms() - 70u;
+    /* 첫 프레임은 다음 틱에 바로 그린다 */
+    s_anim_t0 = now_ms() - ANIM_FRAME_MS;
 }
 
 bool anim_busy(void)
@@ -226,75 +228,58 @@ void anim_cancel(void)
     s_anim_step = 0;
 }
 
-/* 0.0 ~ 1.0 진행률 (ANIM_FORWARD / ANIM_BACK: 3단계, POPUP: 3단계) */
-static float anim_progress(void)
+/* ease-out cubic (정수 연산: 부동소수 없이 0..1000 스케일) */
+static int anim_ease(int t)
 {
-    if (s_anim_step == 0) {
-        return 0.35f;
-    }
-    if (s_anim_step == 1) {
-        return 0.70f;
-    }
-    return 1.0f;
+    int u = 1000 - t;
+    int e = 1000 - (u * u * u) / 1000000;
+    return e;
 }
 
 static void shell_draw_body(bool clear_bg, int dx);
-static void quick_draw_body(bool clear_bg, int dy);
 
 void anim_tick(uint32_t now)
 {
     if (s_anim_kind == ANIM_NONE) {
         return;
     }
-    if ((uint32_t)(now - s_anim_t0) < 70u) {
+    if ((uint32_t)(now - s_anim_t0) < ANIM_FRAME_MS) {
         return;
     }
     s_anim_t0 = now;
 
-    float p = anim_progress();
-    if (s_anim_kind == ANIM_POPUP) {
-        /* 패널은 제자리, 아래에서 위로 드러난다 (잔상 없음) */
-        int h = UI_H;
-        int reveal = (int)(p * (float)(h - 4));
-        if (reveal < 1) {
-            reveal = 1;
-        }
-        int y0 = h - reveal;
-        display_set_clip(0, (int16_t)y0, UI_W, (uint16_t)(h - y0));
-        quick_draw_body(false, 0);
-        display_clear_clip();
-        s_anim_step++;
-        if (s_anim_step >= 3) {
-            s_anim_kind = ANIM_NONE;
-            quick_draw();
-        }
-        display_flush();
-        return;
+    s_anim_step++;
+    bool last = (s_anim_step >= ANIM_FRAMES);
+    int t = (int)s_anim_step * 1000 / (ANIM_FRAMES - 1);
+    if (t > 1000) {
+        t = 1000;
+    }
+    int p = anim_ease(t);
+
+    int dx = UI_W - (UI_W * p) / 1000;
+    if (s_anim_kind == ANIM_BACK) {
+        dx = -dx;
     }
 
-    int x0;
-    int dx;
-    if (s_anim_kind == ANIM_FORWARD) {
-        dx = (int)((1.0f - p) * UI_W);
-        x0 = dx;
-    } else {
-        dx = -(int)((1.0f - p) * UI_W);
-        x0 = 0;
-    }
+    /* 클립 영역을 배경으로 먼저 지우고 새 화면을 얹는다.
+       (타일 사이로 이전 화면이 비치는 일 없음) */
+    int x0 = (dx > 0) ? dx : 0;
     int w = UI_W - x0;
-    if (w <= 0) {
+    if (w < 1) {
         w = 1;
     }
     display_set_clip((int16_t)x0, 0, (uint16_t)w, UI_H);
+    display_fill_rect((int16_t)x0, 0, (uint16_t)w, UI_H, UI_BG);
     shell_draw_body(false, dx);
     display_clear_clip();
+    display_flush();
 
-    s_anim_step++;
-    if (s_anim_step >= 3) {
+    if (last) {
         s_anim_kind = ANIM_NONE;
-        shell_redraw();
-    } else {
-        display_flush();
+        /* 애니메이션 도중 다른 화면으로 넘어갔으면 그 화면을 덮지 않는다 */
+        if (s_hmi == HMI_MENU) {
+            shell_redraw();
+        }
     }
 }
 
@@ -609,43 +594,22 @@ static void sh_icon(int id, int cx, int cy, uint16_t col)
     }
 }
 
-/* 작은 퀵 아이콘 (18px 박스) */
-static void quick_icon(int qa, int cx, int cy, uint16_t col)
-{
-    switch (qa) {
-    case QA_VOLUME:   sh_icon(2, cx, cy, col); break;
-    case QA_ATS_LIST: sh_icon(13, cx, cy, col); break;
-    case QA_FAVORITES:sh_icon(6, cx, cy, col); break;
-    case QA_SCREEN_OFF: sh_icon(12, cx, cy, col); break;
-    case QA_SEEK:     sh_icon(1, cx, cy, col); break;
-    case QA_SCAN:     sh_icon(9, cx, cy, col); break;
-    case QA_ATS_RUN:  sh_icon(0, cx, cy, col); break;
-    case QA_RDS:      sh_icon(9, cx, cy, col); break;
-    case QA_STEREO:   sh_icon(2, cx, cy, col); break;
-    case QA_BAND:     sh_icon(0, cx, cy, col); break;
-    case QA_STEP:     sh_icon(1, cx, cy, col); break;
-    case QA_BW:       sh_icon(1, cx, cy, col); break;
-    case QA_SETTINGS: sh_icon(8, cx, cy, col); break;
-    default:          icon_circle(cx, cy, 4, col); break;
-    }
-}
-
 /* ------------------------------------------------------------ 헤더/공통 */
 
 static void shell_header(const char *title, int page, int pages)
 {
     char buf[24];
-    display_fill_rect(0, 0, UI_W, 22, UI_BG);
+    display_fill_rect(0, 0, UI_W, 20, UI_BG);
     if (title && title[0]) {
-        display_draw_text(10, 4, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
+        display_draw_text(10, 2, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
                           DISPLAY_DATUM_TL);
     } else if (s_ui.clock[0]) {
-        display_draw_text(10, 6, s_ui.clock, DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(10, 4, s_ui.clock, DISPLAY_FONT_TINY, UI_MUTED,
                           UI_BG, DISPLAY_DATUM_TL);
     }
     if (pages > 1) {
         snprintf(buf, sizeof(buf), "%d/%d", page + 1, pages);
-        display_draw_text(UI_W - 10, 8, buf, DISPLAY_FONT_TINY, UI_ACC_HI,
+        display_draw_text(UI_W - 10, 5, buf, DISPLAY_FONT_TINY, UI_MUTED,
                           UI_BG, DISPLAY_DATUM_TR);
     }
 }
@@ -695,12 +659,13 @@ static void grid_draw(bool clear_bg, int dx)
     int page = s_grid_cur / GRID_PER;
     shell_header("Settings", page, pages);
 
+    /* 5열 x 2행: 좌우 여백과 간격을 같게 맞춘 카드 타일 */
     const int tw = 57;
     const int th = 58;
-    const int gx = 9;
-    const int gy = 28;
     const int gapx = 4;
-    const int gapy = 8;
+    const int gapy = 6;
+    const int gx = (UI_W - (GRID_COLS * tw + (GRID_COLS - 1) * gapx)) / 2;
+    const int gy = 26;
 
     for (int i = 0; i < GRID_PER; ++i) {
         int idx = page * GRID_PER + i;
@@ -714,18 +679,18 @@ static void grid_draw(bool clear_bg, int dx)
         bool cur = (idx == s_grid_cur);
         uint16_t fill = cur ? UI_HSEL : UI_PANEL;
         display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
-                                (uint16_t)th, 12, fill);
+                                (uint16_t)th, 14, fill);
         if (cur) {
             display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
-                                    (uint16_t)th, 12, UI_ACC);
+                                    (uint16_t)th, 14, UI_ACC);
         }
-        sh_icon(s_cats[idx].icon, x + tw / 2, y + 20,
+        sh_icon(s_cats[idx].icon, x + tw / 2, y + 21,
                 cur ? UI_ACC_HI : UI_MUTED);
         char lbl[16];
         fit_text(lbl, sizeof(lbl),
                  s_cats[idx].tile ? s_cats[idx].tile : s_cats[idx].label,
                  DISPLAY_FONT_TINY, tw - 6);
-        display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 16), lbl,
+        display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 15), lbl,
                           DISPLAY_FONT_TINY, cur ? UI_FG : UI_MUTED, fill,
                           DISPLAY_DATUM_TC);
     }
@@ -745,7 +710,7 @@ static void cat_draw(bool clear_bg, int dx)
     shell_header(s_cats[s_cat].label, page, pages);
 
     const int rh = 30;
-    const int gap = 4;
+    const int gap = 3;
     const int x0 = 6;
     const int w = UI_W - 12;
     int top = (s_cur / CAT_ROWS) * CAT_ROWS;
@@ -763,26 +728,24 @@ static void cat_draw(bool clear_bg, int dx)
         bool cur = (idx == s_cur);
         uint16_t fill = cur ? UI_HSEL : UI_PANEL;
         display_fill_round_rect((int16_t)(x0 + dx), (int16_t)y, (uint16_t)w,
-                                (uint16_t)rh, 10, fill);
+                                (uint16_t)rh, 12, fill);
         if (cur) {
             display_draw_round_rect((int16_t)(x0 + dx), (int16_t)y,
-                                    (uint16_t)w, (uint16_t)rh, 10, UI_ACC);
+                                    (uint16_t)w, (uint16_t)rh, 12, UI_ACC);
         }
 
-        int ix = x0 + dx + 20;
-        int iy = y + rh / 2;
-        (void)iy;
-        sh_icon(s_cats[s_cat].icon, ix, y + 9, cur ? UI_ACC_HI : UI_MUTED);
+        int ix = x0 + dx + 21;
+        sh_icon(s_cats[s_cat].icon, ix, y + 10, cur ? UI_ACC_HI : UI_MUTED);
 
         char lbl[24];
         fit_text(lbl, sizeof(lbl), e->label, DISPLAY_FONT_SMALL, w - 120);
-        display_draw_text((int16_t)(x0 + dx + 38), (int16_t)(y + 2), lbl,
+        display_draw_text((int16_t)(x0 + dx + 40), (int16_t)(y + 3), lbl,
                           DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG, fill,
                           DISPLAY_DATUM_TL);
         if (e->sub) {
             char sub[40];
             fit_text(sub, sizeof(sub), e->sub, DISPLAY_FONT_TINY, w - 120);
-            display_draw_text((int16_t)(x0 + dx + 38), (int16_t)(y + 18), sub,
+            display_draw_text((int16_t)(x0 + dx + 40), (int16_t)(y + 19), sub,
                               DISPLAY_FONT_TINY, UI_MUTED, fill,
                               DISPLAY_DATUM_TL);
         }
@@ -921,6 +884,8 @@ static void store_current(void)
 
 static void shell_page_open(int page)
 {
+    /* 하위 화면으로 넘어가기 전에 진행 중인 슬라이드를 끝낸다 */
+    anim_cancel();
     switch (page) {
     case PG_WIFI:    open_wifi_app(); break;
     case PG_TIME:    open_time_set(); break;
@@ -928,7 +893,6 @@ static void shell_page_open(int page)
     case PG_ATS:     open_ats_list(); break;
     case PG_EIBI:    open_eibi_app(); break;
     case PG_SPLASH:  open_splash_app(); break;
-    case PG_QSET:    open_quick_cfg(); break;
     case PG_ABOUT:   open_about(); break;
     case PG_DECODE:  app_open_decode(); break;
     case PG_CLOCK:   app_open_clock(); break;
@@ -942,12 +906,15 @@ static void entry_activate(const sh_entry_t *e)
 {
     switch (e->kind) {
     case SH_OPT:
+        anim_cancel();
         options_open(e->page, e->arg);
         break;
     case SH_VOL:
+        anim_cancel();
         open_volume(true);
         break;
     case SH_BRT:
+        anim_cancel();
         open_brightness();
         break;
     case SH_ANIM:
@@ -1069,214 +1036,82 @@ void shell_open_cat(int cat)
     shell_draw_body(true, 0);
 }
 
-/* ---------------------------------------------------------------- 퀵 팝업 */
-
-static uint8_t s_quick_list[QUICK_MAX];
-static int s_quick_n;
-static int s_quick_cur;
-
-static void quick_build_list(void)
-{
-    s_quick_n = quick_build(s_quick_list);
-    if (s_quick_cur >= s_quick_n) {
-        s_quick_cur = 0;
-    }
-}
-
-void quick_open(void)
-{
-    s_quick_cur = 0;
-    s_nav_ms = now_ms();
-    s_hmi = HMI_QUICK;
-    s_input_lock = now_ms() + 250;
-    ui_draw_all(&s_ui);
-    anim_begin(ANIM_POPUP);
-    quick_build_list();
-    quick_draw();
-}
-
-static void quick_draw_body(bool clear_bg, int dy)
-{
-    quick_build_list();
-    if (clear_bg) {
-        ui_draw_all(&s_ui);
-    }
-    const int px = 6;
-    const int py = 4 + dy;
-    const int pw = UI_W - 12;
-    const int ph = 162;
-    display_fill_round_rect((int16_t)px, (int16_t)py, (uint16_t)pw,
-                            (uint16_t)ph, 16, UI_PANEL);
-    display_draw_round_rect((int16_t)px, (int16_t)py, (uint16_t)pw,
-                            (uint16_t)ph, 16, UI_LINE);
-
-    display_draw_text((int16_t)(px + 14), (int16_t)(py + 8), "QUICK",
-                      DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
-                      DISPLAY_DATUM_TL);
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%d/%d", s_quick_cur + 1,
-             s_quick_n > 0 ? s_quick_n : 1);
-    display_draw_text((int16_t)(px + pw - 14), (int16_t)(py + 8), buf,
-                      DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
-                      DISPLAY_DATUM_TR);
-
-    const int tw = 90;
-    const int th = 56;
-    const int gapx = 8;
-    const int gapy = 8;
-    const int gx = px + 14;
-    const int gy = py + 28;
-
-    for (int i = 0; i < QUICK_MAX; ++i) {
-        int col = i % 3;
-        int row = i / 3;
-        int x = gx + col * (tw + gapx);
-        int y = gy + row * (th + gapy);
-        bool has = (i < s_quick_n);
-        if (!has) {
-            continue;
-        }
-        bool cur = (i == s_quick_cur);
-        uint16_t fill = cur ? UI_HSEL : UI_CELL;
-        display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
-                                (uint16_t)th, 10, fill);
-        if (cur) {
-            display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
-                                    (uint16_t)th, 10, UI_ACC);
-        }
-        int qa = s_quick_list[i];
-        quick_icon(qa, x + tw / 2, y + 16, cur ? UI_ACC_HI : UI_MUTED);
-        char lbl[16];
-        fit_text(lbl, sizeof(lbl), QA_LABELS[qa], DISPLAY_FONT_TINY, tw - 8);
-        display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 14), lbl,
-                          DISPLAY_FONT_TINY, cur ? UI_FG : UI_MUTED, fill,
-                          DISPLAY_DATUM_TC);
-    }
-}
-
-void quick_draw(void)
-{
-    quick_draw_body(true, 0);
-}
-
-void quick_move(int d)
-{
-    anim_cancel();
-    quick_build_list();
-    if (s_quick_n <= 0) {
-        return;
-    }
-    s_quick_cur = (s_quick_cur + d + s_quick_n) % s_quick_n;
-    quick_draw_body(false, 0);
-}
-
-void quick_press(bool long_press)
-{
-    anim_cancel();
-    if (long_press) {
-        s_hmi = HMI_TUNE;
-        s_nav_ms = now_ms();
-        ui_draw_all(&s_ui);
-        return;
-    }
-    quick_build_list();
-    if (s_quick_n > 0 && s_quick_cur < s_quick_n) {
-        quick_exec(s_quick_list[s_quick_cur]);
-    }
-}
-
 /* --------------------------------------------------- 레벨 슬라이더 */
+
+/* 상단 가로 알약형 슬라이더 (볼륨 / 밝기 공용).
+   화면 맨 위 한 줄만 덮어 주파수 히어로 카드는 그대로 보인다. */
+static void top_pill_slider(int icon, const char *label, const char *value,
+                            int level, int max_level, bool dim)
+{
+    /* 상단 칩 줄(CHIP_Y..)을 그대로 덮는 가로 알약.
+       헤더와 주파수 히어로 카드는 가리지 않는다. */
+    const int x = 6;
+    const int y = CHIP_Y;
+    const int w = UI_W - 12;
+    const int h = CHIP_H;
+    const uint16_t fill = UI_PANEL;
+
+    display_fill_rect(0, 17, UI_W, CHIP_H + 2, UI_BG);
+    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
+                            13, fill);
+    display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
+                            13, UI_LINE);
+
+    sh_icon(icon, x + 22, y + h / 2, UI_ACC_HI);
+    display_draw_text((int16_t)(x + 40), (int16_t)(y + 9), label,
+                      DISPLAY_FONT_TINY, UI_MUTED, fill, DISPLAY_DATUM_TL);
+
+    const int tx = x + 70;
+    const int tw = w - 70 - 58;
+    const int th = 6;
+    const int ty = y + (h - th) / 2;
+    display_fill_round_rect((int16_t)tx, (int16_t)ty, (uint16_t)tw,
+                            (uint16_t)th, 3, UI_TRACK);
+    int lv = level < 0 ? 0 : (level > max_level ? max_level : level);
+    int fw = (tw - 4) * lv / (max_level > 0 ? max_level : 1);
+    if (fw > 0) {
+        display_fill_round_rect((int16_t)(tx + 2), (int16_t)(ty + 2),
+                                (uint16_t)fw, (uint16_t)(th - 4), 1,
+                                UI_ACC);
+    }
+    int kx = tx + 2 + fw - 7;
+    if (kx < tx - 4) { kx = tx - 4; }
+    if (kx > tx + tw - 10) { kx = tx + tw - 10; }
+    display_fill_round_rect((int16_t)kx, (int16_t)(y + 6), 16, 16, 8,
+                            UI_FG);
+
+    display_draw_text((int16_t)(x + w - 14), (int16_t)(y + 5), value,
+                      DISPLAY_FONT_SMALL, dim ? UI_MUTED : UI_FG, fill,
+                      DISPLAY_DATUM_TR);
+}
 
 void slider_volume_draw(const ui_state_t *s)
 {
     ui_draw_all(s);
 
-    const int x = 250;
-    const int y = 16;
-    const int w = 58;
-    const int h = 138;
-    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            18, UI_PANEL);
-    display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            18, UI_LINE);
-
-    /* 스피커 아이콘 (아래) */
-    sh_icon(2, x + w / 2, y + h - 20, UI_MUTED);
-
-    const int tx = x + (w - 14) / 2;
-    const int ty = y + 14;
-    const int tw = 14;
-    const int th = h - 52;
-    display_fill_round_rect((int16_t)tx, (int16_t)ty, (uint16_t)tw,
-                            (uint16_t)th, 7, UI_TRACK);
     int vol = s->volume;
     if (vol < 0) { vol = 0; }
     if (vol > 63) { vol = 63; }
-    int fh = (th - 4) * vol / 63;
-    if (fh > 0) {
-        display_fill_round_rect((int16_t)(tx + 2),
-                                (int16_t)(ty + th - 2 - fh),
-                                (uint16_t)(tw - 4), (uint16_t)fh, 5,
-                                UI_ACC_HI);
-    }
-    /* 손잡이 */
-    int ky = ty + th - 2 - fh - 5;
-    if (ky < ty - 2) {
-        ky = ty - 2;
-    }
-    display_fill_round_rect((int16_t)(x + (w - 34) / 2), (int16_t)ky, 34, 7,
-                            3, UI_FG);
-
     char buf[8];
-    snprintf(buf, sizeof(buf), "%u", (unsigned)vol);
-    display_draw_text((int16_t)(x + w / 2), (int16_t)(y + h - 42), buf,
-                      DISPLAY_FONT_TINY, UI_FG, UI_PANEL, DISPLAY_DATUM_TC);
+    snprintf(buf, sizeof(buf), "%d", vol);
+    top_pill_slider(2, "VOL", buf, vol, 63, false);
 }
 
 void slider_bright_draw(void)
 {
     ui_draw_all(&s_ui);
 
-    const int w = 292;
-    const int h = 56;
-    const int x = (UI_W - w) / 2;
-    const int y = (UI_H - h) / 2;
-    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            18, UI_PANEL);
-    display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            18, UI_LINE);
-
-    sh_icon(3, x + 24, y + h / 2, UI_MUTED);
-
-    const int tx = x + 44;
-    const int ty = y + h / 2 - 6;
-    const int tw = w - 100;
-    const int th = 12;
-    display_fill_round_rect((int16_t)tx, (int16_t)ty, (uint16_t)tw,
-                            (uint16_t)th, 6, UI_TRACK);
     int lv = s_brightness;
     if (lv < 1) { lv = 1; }
     if (lv > 100) { lv = 100; }
-    int fw = (tw - 4) * lv / 100;
-    if (fw > 0) {
-        display_fill_round_rect((int16_t)(tx + 2), (int16_t)(ty + 2),
-                                (uint16_t)fw, (uint16_t)(th - 4), 4,
-                                UI_ACC_HI);
-    }
-    int kx = tx + 2 + fw - 7;
-    if (kx < tx - 4) { kx = tx - 4; }
-    if (kx > tx + tw - 10) { kx = tx + tw - 10; }
-    display_fill_round_rect((int16_t)kx, (int16_t)(ty - 5), 14, 22, 7, UI_FG);
-
-    char buf[16];
+    char buf[8];
     if (s_auto_bright) {
         snprintf(buf, sizeof(buf), "AUTO");
+        top_pill_slider(3, "BRT", buf, lv, 100, true);
     } else {
         snprintf(buf, sizeof(buf), "%d%%", lv);
+        top_pill_slider(3, "BRT", buf, lv, 100, false);
     }
-    display_draw_text((int16_t)(x + w - 12), (int16_t)(y + h / 2),
-                      buf, DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
-                      DISPLAY_DATUM_MR);
 }
 
 /* 하위 화면에서 한 단계 돌아오기 (LONG) */

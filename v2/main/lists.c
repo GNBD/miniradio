@@ -188,14 +188,13 @@ void fav_build(void)
 void fav_side_draw(void)
 {
     fav_build();
-    ui_draw_side_list_title("FAVORITES", &s_fav_ui, &s_ui);
+    ui_draw_card_list("Favorites", &s_fav_ui, "hold: store / delete");
 }
 
 void fav_draw(void)
 {
     fav_build();
-    ui_draw_radio_panel(&s_ui);
-    ui_draw_side_list_title("FAVORITES", &s_fav_ui, &s_ui);
+    ui_draw_card_list("Favorites", &s_fav_ui, "hold: store / delete");
 }
 
 void open_favorites(void)
@@ -323,7 +322,7 @@ void ats_build(void)
 void ats_side_draw(void)
 {
     ats_build();
-    ui_draw_side_list_title("ATS LIST", &s_ats_ui, &s_ui);
+    ui_draw_card_list("ATS list", &s_ats_ui, "hold: delete");
 }
 
 void open_ats_list(void)
@@ -333,8 +332,7 @@ void open_ats_list(void)
     s_ui.list_mode = true;
     list_remember();
     ats_build();
-    ui_draw_radio_panel(&s_ui);
-    ui_draw_side_list_title("ATS LIST", &s_ats_ui, &s_ui);
+    ui_draw_card_list("ATS list", &s_ats_ui, "hold: delete");
 }
 
 void ats_list_move(int d)

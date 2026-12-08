@@ -68,6 +68,7 @@ void page_radio(void)
 
 void page_menu(void)
 {
+    s_hold_ring = false;
     s_nav_ms = now_ms();
     s_input_lock = now_ms() + 250;
     shell_open();
@@ -80,33 +81,10 @@ void page_set(void)
     shell_return();
 }
 
-static void power_radio_off(void)
-{
-    board_amp(false);
-    if (s_radio_ok && s_powered) {
-        si4732_power_down(&s_radio);
-        s_powered = false;
-        s_ssb_prepared = false;
-    }
-}
-
-int app_find(const char *id)
-{
-    for (int i = 0; i < APP_COUNT; ++i) {
-        if (strcmp(g_apps[i].id, id) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 void page_redraw(void)
 {
     if (s_hmi == HMI_MENU) {
         shell_redraw();
-    } else if (s_hmi == HMI_SET) {
-        settings_build();
-        ui_draw_settings_page("SETTINGS", &s_ui, &s_settings);
     }
 }
 
@@ -129,11 +107,6 @@ void page_restore(void)
             shell_redraw();
         }
         break;
-    case HMI_SET:
-        settings_build();
-        ui_draw_radio_panel(&s_ui);
-        ui_draw_side_list(UI_TAB_SET, &s_settings, &s_ui);
-        break;
     case HMI_FAV:
         ui_draw_radio_panel(&s_ui);
         fav_side_draw();
@@ -144,14 +117,6 @@ void page_restore(void)
         break;
     case HMI_OPT:
         ui_draw_options(&s_opt);
-        break;
-    case HMI_QUICK:
-        if (!anim_busy()) {
-            quick_draw();
-        }
-        break;
-    case HMI_QUICKCFG:
-        ui_draw_quick_cfg(s_qcfg_cur, s_qcfg_top, s_quick_mask);
         break;
     case HMI_VOL:
         slider_volume_draw(&s_ui);
@@ -170,12 +135,6 @@ void page_restore(void)
         break;
     case HMI_KEYPAD:
         ui_draw_keypad(&s_kp);
-        break;
-    case HMI_HOME:
-        ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
-        break;
-    case HMI_MULTIMEDIA:
-        ui_draw_multimedia(&s_ui, s_mm_cursor, g_mm_apps, MM_APP_COUNT);
         break;
     case HMI_CLOCK:
         ui_draw_clock(&s_ui);
@@ -208,47 +167,11 @@ void page_restore(void)
     toast_redraw();
 }
 
-bool s_app_from_mm;
-
-void enter_home(void)
-{
-    s_app_from_mm = false;
-    power_radio_off();
-    s_hmi = HMI_HOME;
-    s_home_sel = 0;
-    s_nav_ms = now_ms();
-    s_toast[0] = '\0';
-    ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
-}
-
-/* 앱에서 뒤로: MORE에서 실행했으면 MORE로, 아니면 APPS로 */
+/* 앱/하위 화면에서 뒤로: 항상 새 5x2 설정 메뉴로 돌아간다.
+   (구형 앱 그리드/MORE 화면은 없앴다) */
 void app_back(void)
 {
-    if (s_app_from_mm) {
-        s_app_from_mm = false;
-        open_multimedia();
-    } else {
-        enter_home();
-    }
-}
-
-void launch_app(int idx)
-{
-    s_app_from_mm = false;
-    if (idx < 0 || idx >= APP_COUNT) {
-        enter_home();
-        return;
-    }
-    if (g_apps[idx].needs_radio) {
-        if (s_radio_ok) {
-            radio_apply();
-        }
-    } else {
-        power_radio_off();
-    }
-    if (g_apps[idx].launch) {
-        g_apps[idx].launch();
-    }
+    page_menu();
 }
 
 void app_open_radio(void)
@@ -258,6 +181,7 @@ void app_open_radio(void)
 
 void app_open_clock(void)
 {
+    s_hold_ring = false;
     s_hmi = HMI_CLOCK;
     s_nav_ms = now_ms();
     ui_draw_clock(&s_ui);
@@ -270,37 +194,19 @@ void app_open_weather(void)
 
 void app_open_decode(void)
 {
+    s_hold_ring = false;
     decode_start();
+    s_nav_ms = now_ms();
+    s_toast[0] = '\0';
+    /* 주파수 히어로 카드는 그대로 두고 하단만 디코더 오버레이로 덮는다 */
+    ui_draw_all(&s_ui);
     s_hmi = HMI_DECODE;
-    s_nav_ms = now_ms();
-    s_toast[0] = '\0';
     ui_decode_refresh();
-}
-
-void open_multimedia(void)
-{
-    s_hmi = HMI_MULTIMEDIA;
-    s_mm_cursor = 0;
-    s_nav_ms = now_ms();
-    s_toast[0] = '\0';
-    ui_draw_multimedia(&s_ui, s_mm_cursor, g_mm_apps, MM_APP_COUNT);
-}
-
-void launch_mm_app(int idx)
-{
-    if (idx < 0 || idx >= MM_APP_COUNT) {
-        page_menu();
-        return;
-    }
-    /* 라디오 음소거/정지 없이 현재 상태 그대로 실행 */
-    s_app_from_mm = true;
-    if (g_mm_apps[idx].launch) {
-        g_mm_apps[idx].launch();
-    }
 }
 
 void open_volume(bool from_menu)
 {
+    s_hold_ring = false;
     s_vol_from_menu = from_menu;
     s_hmi = HMI_VOL;
     s_vol_ms = now_ms();
@@ -311,6 +217,7 @@ void open_volume(bool from_menu)
 
 void open_brightness(void)
 {
+    s_hold_ring = false;
     s_hmi = HMI_BRT;
     s_vol_ms = now_ms();
     s_nav_ms = now_ms();
@@ -331,17 +238,6 @@ void close_volume(void)
     }
 }
 
-void side_move(ui_list_t *l, ui_tab_t tab, int d)
-{
-    l->cursor = wrap(l->cursor + d, l->count);
-    if (l->cursor < l->top) {
-        l->top = l->cursor;
-    } else if (l->cursor >= l->top + UI_SIDE_ROWS) {
-        l->top = l->cursor - UI_SIDE_ROWS + 1;
-    }
-    ui_draw_side_list(tab, l, &s_ui);
-}
-
 void wifi_app_draw(void);
 void scan_list_draw(void);
 
@@ -354,12 +250,6 @@ void ui_refresh_top(void)
     case HMI_FAV:
     case HMI_ATS_LIST:
         ui_draw_header(&s_ui);
-        break;
-    case HMI_HOME:
-        ui_draw_home(&s_ui, s_home_sel, g_apps, APP_COUNT);
-        break;
-    case HMI_MULTIMEDIA:
-        ui_draw_multimedia(&s_ui, s_mm_cursor, g_mm_apps, MM_APP_COUNT);
         break;
     case HMI_CLOCK:
         ui_draw_clock(&s_ui);
@@ -376,11 +266,6 @@ void ui_refresh_top(void)
         if (!anim_busy()) {
             shell_redraw();
         }
-        break;
-    case HMI_SET:
-        settings_build();
-        ui_draw_radio_panel(&s_ui);
-        ui_draw_side_list(UI_TAB_SET, &s_settings, &s_ui);
         break;
     case HMI_WIFIAPP:
         wifi_app_draw();

@@ -59,7 +59,7 @@ extern uint16_t ui_pal[UI_P_COUNT];
 #define UI_BLACK   0x0000
 
 #define UI_SIDE_ROWS 5
-#define UI_OPT_ROWS  6
+#define UI_OPT_ROWS  5
 #define UI_OPT_MAX   128
 
 typedef enum {
@@ -175,10 +175,6 @@ void ui_draw_band_meta(const ui_state_t *s);
 void ui_draw_status(const ui_state_t *s);
 void ui_draw_volume(const ui_state_t *s, bool show);
 void ui_draw_loading(const char *msg);
-void ui_draw_home(const ui_state_t *s, int cursor, const ui_app_t *apps,
-                  int count);
-void ui_draw_multimedia(const ui_state_t *s, int cursor, const ui_app_t *apps,
-                        int count);
 void ui_draw_clock(const ui_state_t *s);
 void ui_draw_setup_welcome(const char *name, const char *version,
                            int step, int total, int selected);
@@ -194,12 +190,9 @@ void ui_decode_refresh(void);
 void ui_draw_hint(const ui_state_t *s, const char *toast);
 
 void ui_draw_radio_panel(const ui_state_t *s);
-void ui_draw_side_list(ui_tab_t tab, const ui_list_t *l, const ui_state_t *s);
-void ui_draw_side_list_title(const char *title, const ui_list_t *l,
-                             const ui_state_t *s);
-void ui_draw_settings_page(const char *title, const ui_state_t *s,
-                           const ui_list_t *l);
 void ui_draw_options(const ui_options_t *o);
+void ui_draw_card_list(const char *title, const ui_list_t *l,
+                       const char *hint);
 void ui_draw_keypad(const ui_keypad_t *k);
 void ui_draw_time_set(int year, int month, int day, int hour, int minute,
                       int field, int utc_min);
@@ -222,8 +215,6 @@ void ui_draw_eibi_view(int cursor, int top, int total);
 void ui_draw_eibi_clock(void);
 void ui_draw_eibi_dl(int entries, int bytes, int dots);
 void ui_draw_confirm(const char *title, const char *msg, bool yes);
-void ui_draw_quick(const ui_state_t *s, int cursor);
-void ui_draw_quick_cfg(int cursor, int top, uint16_t mask);
 void ui_draw_about(const char *version, const char *idf, const char *build,
                    int page);
 

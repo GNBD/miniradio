@@ -20,233 +20,36 @@
 #include "decode.h"
 #include "ui_int.h"
 
-void ui_draw_side_list_title(const char *title, const ui_list_t *l,
-                             const ui_state_t *s)
-{
-    bool settings = (strcmp(title, "SETTINGS") == 0);
-    int X, Y, W, H, orient = 0;
-    bool themed = ui_runtime_panel(settings, &X, &Y, &W, &H, &orient);
-    if (!themed) {
-        X = CP_W - 12;
-        Y = HDR_H;
-        W = (UI_W - 10) - X;
-        H = UI_H - HDR_H;
-    }
-    if (W < 40) W = 40;
-    if (H < 24) H = 24;
-    const int R = X + W;
-    if (!themed) draw_header_tabs(UI_TAB_RADIO, s);
-
-    display_fill_rect(X, Y, W, H, UI_BG);
-    display_fill_rect(X, Y, 1, H, UI_LINE);
-
-    display_fill_round_rect(X + 6, Y + 5, 3, 12, 1, UI_ACC);
-    display_draw_text(X + 12, Y + 7, title, DISPLAY_FONT_TINY, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%d/%d", l->cursor + 1, l->count);
-    display_draw_text(R - 4, Y + 7, buf, DISPLAY_FONT_TINY, UI_ACC_HI,
-                      UI_BG, DISPLAY_DATUM_TR);
-
-    if (orient == 1) {
-        /* 가로 패널: 항목 폭을 실제 글자폭 비율로 계산해
-         * 포커스가 오른쪽 끝을 넘을 때만 한 항목씩 왼쪽으로 밀어 스크롤한다. */
-        static int hstart = 0;
-        static const char *const *hkeys = NULL;
-        static int hcount = 0;
-        int cw[UI_OPT_MAX];
-        char tb[24];
-        int n = l->count;
-        if (n > UI_OPT_MAX) n = UI_OPT_MAX;
-        for (int i = 0; i < n; ++i) {
-            fit_text(tb, sizeof(tb), l->labels[i], DISPLAY_FONT_TINY, 72);
-            cw[i] = (int)display_text_width(tb, DISPLAY_FONT_TINY) + 14;
-        }
-        if (hkeys != l->labels || hcount != l->count) {
-            hkeys = l->labels;
-            hcount = l->count;
-            hstart = 0;
-        }
-        int avail = W - 20 - 10;
-        if (n > 0 && avail < cw[0]) avail = cw[0];
-        if (l->cursor < hstart) hstart = l->cursor;
-        for (;;) {
-            int used = 0;
-            for (int i = hstart; i <= l->cursor && i < n; ++i) {
-                used += cw[i] + 4;
-            }
-            if (used <= avail || hstart >= l->cursor) break;
-            ++hstart;
-        }
-        if (hstart >= n) hstart = n > 0 ? n - 1 : 0;
-        int start = hstart;
-        int x = X + 10;
-        const int cy = Y + 18;
-        for (int i = start; i < n; ++i) {
-            fit_text(tb, sizeof(tb), l->labels[i], DISPLAY_FONT_TINY, 72);
-            int tw = cw[i];
-            if (i > start && x + tw > R - 16) break;
-            bool cur = (i == l->cursor);
-            if (cur) {
-                display_fill_round_rect(x, cy, tw, 18, 6, UI_HSEL);
-            }
-            display_draw_text(x + 7, cy + 5, tb, DISPLAY_FONT_TINY,
-                              cur ? UI_ACC_HI : UI_FG,
-                              cur ? UI_HSEL : UI_BG, DISPLAY_DATUM_TL);
-            x += tw + 4;
-        }
-        if (start > 0) {
-            display_draw_text(X + 2, cy + 5, "<", DISPLAY_FONT_TINY,
-                              UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
-        }
-        if (x < R - 14 || l->cursor < l->count - 1) {
-            display_draw_text(R - 6, cy + 5, ">", DISPLAY_FONT_TINY,
-                              UI_MUTED, UI_BG, DISPLAY_DATUM_TR);
-        }
-        if (H >= 42 && l->values && l->values[l->cursor]) {
-            fit_text(buf, sizeof(buf), l->values[l->cursor],
-                     DISPLAY_FONT_TINY, W - 16);
-            display_draw_text(X + 8, Y + H - 12, buf, DISPLAY_FONT_TINY,
-                              UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
-        }
-        return;
-    }
-
-    const int y0 = Y + 18;
-    const int rh = 24;
-    int rows = (H - 18) / rh;
-    if (rows < 1) rows = 1;
-    if (rows > UI_SIDE_ROWS) rows = UI_SIDE_ROWS;
-
-    for (int i = 0; i < rows; ++i) {
-        int idx = l->top + i;
-        if (idx >= l->count) {
-            break;
-        }
-        int y = y0 + i * rh;
-        bool cur = (idx == l->cursor);
-        if (cur) {
-            display_fill_round_rect(X + 4, (int16_t)y, W - 8, 22, 8,
-                                    UI_HSEL);
-            display_fill_round_rect(X + 7, (int16_t)(y + 6), 2, 10, 1, UI_ACC);
-        }
-        fit_text(buf, sizeof(buf), l->labels[idx], DISPLAY_FONT_SMALL, W - 22);
-        display_draw_text(X + 13, (int16_t)(y + 1), buf, DISPLAY_FONT_SMALL,
-                          UI_FG, cur ? UI_HSEL : UI_BG, DISPLAY_DATUM_TL);
-        fit_text(buf, sizeof(buf), l->values[idx], DISPLAY_FONT_TINY, W - 22);
-        display_draw_text(X + 13, (int16_t)(y + 15), buf, DISPLAY_FONT_TINY,
-                          cur ? UI_ACC_HI : UI_MUTED, cur ? UI_HSEL : UI_BG,
-                          DISPLAY_DATUM_TL);
-    }
-
-    if (l->count > rows) {
-        int h = rows * rh;
-        int thumb_h = h * rows / l->count;
-        if (thumb_h < 12) {
-            thumb_h = 12;
-        }
-        int sy = y0 + 20;
-        int sh = h - 20;
-        int thumb_y = sy + (sh - thumb_h) * l->top /
-                           (l->count - rows);
-        display_fill_round_rect(R - 5, (int16_t)thumb_y, 3, thumb_h, 1,
-                                UI_ACC);
-    }
-}
-
-void ui_draw_side_list(ui_tab_t tab, const ui_list_t *l, const ui_state_t *s)
-{
-    ui_draw_side_list_title((tab == UI_TAB_MENU) ? "MENU" : "SETTINGS", l, s);
-}
-
-void ui_draw_settings_page(const char *title, const ui_state_t *s,
-                           const ui_list_t *l)
-{
-    display_fill_screen(UI_BG);
-
-    display_fill_round_rect(8, 7, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 6, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
-                      DISPLAY_DATUM_TL);
-    if (s->clock[0]) {
-        display_draw_text(UI_W / 2, 6, s->clock, DISPLAY_FONT_SMALL, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-    }
-    draw_status_right(s, UI_W);
-    display_fill_rect(0, 26, UI_W, 1, UI_LINE);
-
-    const int x = 8;
-    const int w = 304;
-    const int y0 = 34;
-    const int rh = 26;
-    const int rows = 5;
-    char buf[32];
-
-    for (int i = 0; i < rows; ++i) {
-        int idx = l->top + i;
-        if (idx >= l->count) {
-            break;
-        }
-        int y = y0 + i * rh;
-        bool sel = (idx == l->cursor);
-        uint16_t bg = sel ? UI_HSEL : UI_PANEL;
-
-        panel(x, y, w, 24, 9, bg, sel ? UI_ACC : UI_LINE);
-        if (sel) {
-            display_fill_round_rect(x + 7, y + 7, 2, 10, 1, UI_ACC);
-        }
-
-        fit_text(buf, sizeof(buf), l->labels[idx], DISPLAY_FONT_SMALL, 196);
-        display_draw_text(x + 16, y + 4, buf, DISPLAY_FONT_SMALL, UI_FG, bg,
-                          DISPLAY_DATUM_TL);
-
-        fit_text(buf, sizeof(buf), l->values[idx] ? l->values[idx] : "",
-                 DISPLAY_FONT_TINY, 92);
-        display_draw_text(x + w - 12, y + 5, buf, DISPLAY_FONT_TINY,
-                          sel ? UI_ACC_HI : UI_MUTED, bg, DISPLAY_DATUM_TR);
-    }
-
-    if (l->count > rows) {
-        int h = rows * rh;
-        int thumb_h = h * rows / l->count;
-        if (thumb_h < 12) {
-            thumb_h = 12;
-        }
-        int thumb_y = y0 + (h - thumb_h) * l->top / (l->count - rows);
-        display_fill_round_rect(UI_W - 6, y0, 2, h, 1, UI_TRACK);
-        display_fill_round_rect(UI_W - 6, thumb_y, 2, thumb_h, 1, UI_MUTED);
-    }
-}
-
 /* ------------------------------------------------------------- 옵션 시트 */
 
-#define OPT_OV_W   284
-#define OPT_OV_RH  16
+#define OPT_OV_W   296
+#define OPT_OV_RH  22
 
 void ui_draw_options(const ui_options_t *o)
 {
-    /* 옵션 시트: 볼륨처럼 화면 중앙에 띄우는 바텀시트 */
+    /* 옵션 시트: 둥근 카드 시트. 슬라이더 항목은 게이지, 목록은 카드 행 */
     char buf[28];
 
-    /* 라디오: 260x92, 목록: 260 x (헤더+행) 사이즈 */
     int rows = o->slider ? 0 : (o->count < UI_OPT_ROWS ? o->count : UI_OPT_ROWS);
-    int h = o->slider ? 92 : (34 + rows * OPT_OV_RH + 6);
+    int h = o->slider ? 96 : (30 + rows * OPT_OV_RH + 6);
     int x = (UI_W - OPT_OV_W) / 2;
     int y = (UI_H - h) / 2;
-    if (y < HDR_H + 2) {
-        y = HDR_H + 2;
+    if (y < 20) {
+        y = 20;
     }
 
+    /* 그림자 + 카드 (알파가 없으니 한 겹 offset 으로 띄운다) */
+    display_fill_round_rect((int16_t)(x + 2), (int16_t)(y + 3),
+                            OPT_OV_W, (uint16_t)h, 16, UI_LINE);
     display_fill_round_rect((int16_t)x, (int16_t)y, OPT_OV_W, (uint16_t)h, 16,
                             UI_PANEL);
     display_draw_round_rect((int16_t)x, (int16_t)y, OPT_OV_W, (uint16_t)h, 16,
                             UI_LINE);
 
     fit_text(buf, sizeof(buf), o->title ? o->title : "", DISPLAY_FONT_SMALL,
-             OPT_OV_W - 36);
-    display_draw_text((int16_t)(x + 12), (int16_t)(y + 6), buf,
-                      DISPLAY_FONT_SMALL, UI_ACC_HI, UI_PANEL,
-                      DISPLAY_DATUM_TL);
+             OPT_OV_W - 66);
+    display_draw_text((int16_t)(x + 14), (int16_t)(y + 6), buf,
+                      DISPLAY_FONT_SMALL, UI_FG, UI_PANEL, DISPLAY_DATUM_TL);
 
     if (o->slider) {
         if (o->value == 0 && o->zero_label) {
@@ -257,14 +60,14 @@ void ui_draw_options(const ui_options_t *o)
             snprintf(buf, sizeof(buf), "%d%s", o->value + o->value_offset,
                      o->unit ? o->unit : "");
         }
-        display_draw_text((int16_t)(x + OPT_OV_W - 12), (int16_t)(y + 6), buf,
-                          DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
+        display_draw_text((int16_t)(x + OPT_OV_W - 14), (int16_t)(y + 6), buf,
+                          DISPLAY_FONT_SMALL, UI_ACC_HI, UI_PANEL,
                           DISPLAY_DATUM_TR);
 
-        int bx = x + 16;
-        int bw = OPT_OV_W - 32;
-        int by = y + 48;
-        int bh = 8;
+        int bx = x + 18;
+        int bw = OPT_OV_W - 36;
+        int by = y + 46;
+        int bh = 10;
         int span = (o->max > o->min) ? (o->max - o->min) : 1;
         int level = o->value - o->min;
         if (level < 0) { level = 0; }
@@ -272,8 +75,8 @@ void ui_draw_options(const ui_options_t *o)
         bar(bx, by, bw, bh, level, span, UI_ACC);
 
         int pos = bx + (bw - 1) * level / span;
-        display_fill_round_rect((int16_t)(pos - 5), (int16_t)(by - 3), 10,
-                                (uint16_t)(bh + 6), 5, UI_FG);
+        display_fill_round_rect((int16_t)(pos - 7), (int16_t)(by - 5), 14, 20,
+                                7, UI_FG);
 
         if (o->min == 0 && o->zero_label) {
             snprintf(buf, sizeof(buf), "%s", o->zero_label);
@@ -281,20 +84,20 @@ void ui_draw_options(const ui_options_t *o)
             snprintf(buf, sizeof(buf), "%d%s", o->min + o->value_offset,
                      o->unit ? o->unit : "");
         }
-        display_draw_text((int16_t)bx, (int16_t)(by + 16), buf,
-                          DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
+        display_draw_text((int16_t)bx, (int16_t)(by + 18), buf,
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                           DISPLAY_DATUM_TL);
         snprintf(buf, sizeof(buf), "%d%s", o->max + o->value_offset,
                  o->unit ? o->unit : "");
-        display_draw_text((int16_t)(bx + bw), (int16_t)(by + 16), buf,
-                          DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
+        display_draw_text((int16_t)(bx + bw), (int16_t)(by + 18), buf,
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                           DISPLAY_DATUM_TR);
         return;
     }
 
     snprintf(buf, sizeof(buf), "%d/%d", o->cursor + 1, o->count);
-    display_draw_text((int16_t)(x + OPT_OV_W - 12), (int16_t)(y + 6), buf,
-                      DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
+    display_draw_text((int16_t)(x + OPT_OV_W - 14), (int16_t)(y + 7), buf,
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TR);
 
     int ry0 = y + 28;
@@ -305,15 +108,12 @@ void ui_draw_options(const ui_options_t *o)
         }
         int ry = ry0 + i * OPT_OV_RH;
         bool cur = (idx == o->cursor);
+        uint16_t bg = cur ? UI_ACC : UI_PANEL;
         if (cur) {
-            display_fill_round_rect((int16_t)(x + 6), (int16_t)ry,
-                                    OPT_OV_W - 12, OPT_OV_RH - 1, 6, UI_HSEL);
-            display_fill_round_rect((int16_t)(x + 9),
-                                    (int16_t)(ry + 3), 2, OPT_OV_RH - 7, 1,
-                                    UI_ACC);
+            display_fill_round_rect((int16_t)(x + 8), (int16_t)ry,
+                                    OPT_OV_W - 16, OPT_OV_RH - 3, 9, bg);
         }
-        uint16_t bg = cur ? UI_HSEL : UI_PANEL;
-        uint16_t fg = cur ? UI_FG : UI_MUTED;
+        uint16_t fg = cur ? 0xFFFF : UI_FG;
         const char *lbl = o->labels[idx];
         const char *tab = lbl ? strchr(lbl, '\t') : NULL;
         if (tab) {
@@ -326,30 +126,89 @@ void ui_draw_options(const ui_options_t *o)
             memcpy(left, lbl, (size_t)ln);
             left[ln] = '\0';
             snprintf(right, sizeof(right), "%s", tab + 1);
-            display_draw_text((int16_t)(x + 16), (int16_t)ry, left,
+            display_draw_text((int16_t)(x + 16), (int16_t)(ry + 4), left,
                               DISPLAY_FONT_SMALL, fg, bg,
                               DISPLAY_DATUM_TL);
-            display_draw_text((int16_t)(x + 120), (int16_t)ry,
-                              right, DISPLAY_FONT_SMALL, fg, bg,
-                              DISPLAY_DATUM_TL);
+            display_draw_text((int16_t)(x + OPT_OV_W - 26), (int16_t)(ry + 9),
+                              right, DISPLAY_FONT_TINY,
+                              cur ? 0xFFFF : UI_MUTED, bg,
+                              DISPLAY_DATUM_TR);
         } else {
             fit_text(buf, sizeof(buf), lbl, DISPLAY_FONT_SMALL,
-                     OPT_OV_W - 48);
-            display_draw_text((int16_t)(x + 16), (int16_t)ry, buf,
+                     OPT_OV_W - 56);
+            display_draw_text((int16_t)(x + 16), (int16_t)(ry + 4), buf,
                               DISPLAY_FONT_SMALL, fg, bg,
                               DISPLAY_DATUM_TL);
         }
         if (idx == o->cursor) {
-            display_fill_round_rect((int16_t)(x + OPT_OV_W - 20),
-                                    (int16_t)(ry + 3), 7, 7, 3, UI_OK);
+            display_fill_round_rect((int16_t)(x + OPT_OV_W - 22),
+                                    (int16_t)(ry + 7), 8, 8, 4, 0xFFFF);
         } else if (idx == o->sel) {
-            display_fill_round_rect((int16_t)(x + OPT_OV_W - 20),
-                                    (int16_t)(ry + 4), 7, 7, 3, UI_OK);
-            display_fill_round_rect((int16_t)(x + OPT_OV_W - 18),
-                                    (int16_t)(ry + 6), 3, 3, 1, bg);
+            display_fill_round_rect((int16_t)(x + OPT_OV_W - 21),
+                                    (int16_t)(ry + 8), 6, 6, 3, UI_OK);
         }
     }
 }
+
+/* 하위 화면 공용 카드 목록 (Favorites / ATS list).
+   두 줄 카드: 위=이름(16px), 아래=주파수/모드(8px), 선택 카드에 파란 테두리. */
+void ui_draw_card_list(const char *title, const ui_list_t *l,
+                       const char *hint)
+{
+    display_fill_screen(UI_BG);
+
+    display_draw_text(10, 2, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
+                      DISPLAY_DATUM_TL);
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%d/%d", l->cursor + 1, l->count);
+    display_draw_text(UI_W - 10, 5, buf, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TR);
+
+    const int rows = 4;
+    const int rh = 30;
+    const int gap = 3;
+    const int x0 = 6;
+    const int w = UI_W - 12;
+    int top = l->top;
+    if (l->cursor < top) {
+        top = l->cursor;
+    } else if (l->cursor >= top + rows) {
+        top = l->cursor - rows + 1;
+    }
+
+    for (int i = 0; i < rows; ++i) {
+        int idx = top + i;
+        if (idx >= l->count) {
+            break;
+        }
+        int y = 22 + i * (rh + gap);
+        bool cur = (idx == l->cursor);
+        uint16_t fill = cur ? UI_HSEL : UI_PANEL;
+        display_fill_round_rect((int16_t)x0, (int16_t)y, (uint16_t)w,
+                                (uint16_t)rh, 12, fill);
+        if (cur) {
+            display_draw_round_rect((int16_t)x0, (int16_t)y, (uint16_t)w,
+                                    (uint16_t)rh, 12, UI_ACC);
+        }
+        fit_text(buf, sizeof(buf), l->labels[idx], DISPLAY_FONT_SMALL, w - 24);
+        display_draw_text((int16_t)(x0 + 14), (int16_t)(y + 3), buf,
+                          DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG, fill,
+                          DISPLAY_DATUM_TL);
+        if (l->values && l->values[idx] && l->values[idx][0]) {
+            fit_text(buf, sizeof(buf), l->values[idx], DISPLAY_FONT_TINY,
+                     w - 24);
+            display_draw_text((int16_t)(x0 + 14), (int16_t)(y + 19), buf,
+                              DISPLAY_FONT_TINY, UI_MUTED, fill,
+                              DISPLAY_DATUM_TL);
+        }
+    }
+
+    if (hint) {
+        display_draw_text(UI_W / 2, UI_H - 9, hint, DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+    }
+}
+
 /* ------------------------------------------------------------- 키패드 */
 
 static const char *const KP_ROWS[4] = {

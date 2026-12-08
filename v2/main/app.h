@@ -94,8 +94,7 @@ typedef enum {
     HMI_KEYPAD, HMI_TIMESET, HMI_FAV, HMI_ATS_LIST, HMI_EIBI,
     HMI_EIBI_DL, HMI_EIBI_CONFIRM, HMI_EIBI_VIEW, HMI_SPLASH, HMI_ABOUT,
     HMI_BLE_RST_CONFIRM,
-    HMI_HOME, HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_QUICK, HMI_QUICKCFG,
-    HMI_MULTIMEDIA, HMI_BRT
+    HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT
 } hmi_t;
 
 /* 퀵 메뉴 동작 */
@@ -413,7 +412,6 @@ void wifi_scan_start(void);
 void wifi_scan_cancel(void);
 void open_splash_app(void);
 void open_splash_keypad(int welcome);
-void open_quick_cfg(void);
 void open_about(void);
 void about_page_move(int dir);
 esp_err_t radio_ensure_mode(void);
@@ -467,7 +465,6 @@ void page_menu(void);
 void page_set(void);
 void page_redraw(void);
 void page_restore(void);
-void side_move(ui_list_t *l, ui_tab_t tab, int d);
 int64_t days_from_civil(int y, int m, int d);
 void civil_from_days(int64_t z, int *y, int *m, int *d);
 int days_in_month(int y, int m);

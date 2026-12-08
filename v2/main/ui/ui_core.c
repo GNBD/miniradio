@@ -106,8 +106,8 @@ static void battery_pill(int x, int y, const battery_state_t *b)
     } else if (b->percent <= 35) {
         col = UI_GOLD;
     }
-    panel(x, y, 26, 11, 3, UI_CELL, UI_LINE);
-    display_fill_rect((int16_t)(x + 26), (int16_t)(y + 3), 2, 5, UI_LINE);
+    panel(x, y, 26, 11, 3, UI_PANEL, UI_MUTED);
+    display_fill_rect((int16_t)(x + 26), (int16_t)(y + 3), 2, 5, UI_MUTED);
     int fill = (b->percent * 20) / 100;
     if (fill > 0) {
         display_fill_round_rect((int16_t)(x + 2), (int16_t)(y + 2),
@@ -197,8 +197,8 @@ void draw_status_right(const ui_state_t *s, int right)
     /* 오른쪽에서 왼쪽으로 배치: 배터리/아이콘/상태/Wi-Fi */
     int cursor = right - 6;
     if (show_icon) {
-        display_fill_rect((int16_t)(cursor - 28), 5, 28, 11, UI_BG);
-        battery_pill((int16_t)(right - 28), 5, &s->battery);
+        display_fill_rect((int16_t)(cursor - 28), 4, 28, 11, UI_BG);
+        battery_pill((int16_t)(right - 28), 4, &s->battery);
         cursor = right - 28 - 6;
     }
     if (show_text) {
@@ -207,7 +207,7 @@ void draw_status_right(const ui_state_t *s, int right)
         if (tx < 0) {
             tx = 0;
         }
-        display_draw_text((int16_t)tx, 6, txt, DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text((int16_t)tx, 7, txt, DISPLAY_FONT_TINY, UI_MUTED,
                           UI_BG, DISPLAY_DATUM_TL);
         cursor = tx - 6;
     }
@@ -219,7 +219,7 @@ void draw_status_right(const ui_state_t *s, int right)
         if (tx < 0) {
             tx = 0;
         }
-        display_draw_text((int16_t)tx, 6, "LOW", DISPLAY_FONT_TINY, UI_WARN,
+        display_draw_text((int16_t)tx, 7, "LOW", DISPLAY_FONT_TINY, UI_WARN,
                           UI_BG, DISPLAY_DATUM_TL);
         cursor = tx - 6;
     }
@@ -227,7 +227,7 @@ void draw_status_right(const ui_state_t *s, int right)
     /* Wi-Fi: BLE보다 오른쪽에 배치 */
     if (s->wifi_state == 1) {
         int tw = display_text_width("ap", DISPLAY_FONT_TINY);
-        display_draw_text((int16_t)(cursor - tw), 6, "ap", DISPLAY_FONT_TINY,
+        display_draw_text((int16_t)(cursor - tw), 7, "ap", DISPLAY_FONT_TINY,
                           UI_WARN, UI_BG, DISPLAY_DATUM_TL);
         cursor -= tw + 4;
     } else if (s_sta_connected && s->wifi_state == 2) {
@@ -253,9 +253,9 @@ void draw_status_right(const ui_state_t *s, int right)
         if (gx < 0) {
             gx = 0;
         }
-        wifi_icon(gx, 5, wc, bars);
+        wifi_icon(gx, 4, wc, bars);
         if (lbl) {
-            display_draw_text((int16_t)(gx + 15), 6, lbl, DISPLAY_FONT_TINY,
+            display_draw_text((int16_t)(gx + 15), 7, lbl, DISPLAY_FONT_TINY,
                               UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
         }
         cursor = gx - 6;
@@ -267,7 +267,7 @@ void draw_status_right(const ui_state_t *s, int right)
         int tw = display_text_width("BLE", DISPLAY_FONT_TINY);
         int bx = cursor - tw;
         if (bx >= 0) {
-            display_draw_text((int16_t)bx, 6, "BLE", DISPLAY_FONT_TINY,
+            display_draw_text((int16_t)bx, 7, "BLE", DISPLAY_FONT_TINY,
                               bc, UI_BG, DISPLAY_DATUM_TL);
         }
     }
@@ -280,17 +280,17 @@ void draw_header_tabs(ui_tab_t tab, const ui_state_t *s)
 
     if (s) {
         if (s_power_save) {
-            display_fill_round_rect(4, 7, 7, 9, 3, UI_OK);
-            display_draw_line(4, 15, 10, 8, UI_BG);
+            display_fill_round_rect(4, 4, 7, 9, 3, UI_OK);
+            display_draw_line(4, 12, 10, 5, UI_BG);
         } else {
-            display_fill_round_rect(5, 7, 2, 8, 1, UI_ACC);
+            display_fill_round_rect(5, 4, 2, 9, 1, UI_ACC);
         }
         if (s->clock[0]) {
-            display_draw_text(12, 6, s->clock, DISPLAY_FONT_TINY, UI_FG, UI_BG,
-                              DISPLAY_DATUM_TL);
+            display_draw_text(12, 0, s->clock, DISPLAY_FONT_SMALL, UI_FG,
+                              UI_BG, DISPLAY_DATUM_TL);
         }
         if (s->save_active) {
-            display_draw_text(44, 6, "SAVE", DISPLAY_FONT_TINY, UI_ACC_HI,
+            display_draw_text(50, 7, "SAVE", DISPLAY_FONT_TINY, UI_ACC_HI,
                               UI_BG, DISPLAY_DATUM_TL);
         }
         draw_status_right(s, UI_W);
@@ -323,15 +323,15 @@ void draw_header_msg(const ui_state_t *s)
         col = UI_WARN;
     }
     if (s->save_active) {
-        display_fill_rect(74, 0, 96, HDR_H - 1, UI_BG);
+        display_fill_rect(74, 1, 96, HDR_H - 2, UI_BG);
         if (msg) {
-            display_draw_text(78, 6, msg, DISPLAY_FONT_TINY, col, UI_BG,
+            display_draw_text(78, 5, msg, DISPLAY_FONT_TINY, col, UI_BG,
                               DISPLAY_DATUM_TL);
         }
     } else {
-        display_fill_rect(46, 0, 124, HDR_H - 1, UI_BG);
+        display_fill_rect(46, 1, 124, HDR_H - 2, UI_BG);
         if (msg) {
-            display_draw_text(48, 6, msg, DISPLAY_FONT_TINY, col, UI_BG,
+            display_draw_text(48, 5, msg, DISPLAY_FONT_TINY, col, UI_BG,
                               DISPLAY_DATUM_TL);
         }
     }
@@ -341,116 +341,77 @@ void draw_header_msg(const ui_state_t *s)
 
 uint16_t ui_pal[UI_P_COUNT];
 
+/* 8비트 색을 패널의 5-6-5 팔레트로 */
+#define C8(r, g, b) UI_RGB(((r) >> 3), ((g) >> 2), ((b) >> 3))
+
+static void theme_set_basic(uint16_t bg, uint16_t panel, uint16_t hl,
+                            uint16_t hsel, uint16_t cell, uint16_t line,
+                            uint16_t track, uint16_t fg, uint16_t muted,
+                            uint16_t acc, uint16_t acc_hi, uint16_t gold,
+                            uint16_t ok, uint16_t warn, uint16_t red,
+                            uint16_t blue)
+{
+    ui_pal[UI_P_BG]     = bg;
+    ui_pal[UI_P_PANEL]  = panel;
+    ui_pal[UI_P_HL]     = hl;
+    ui_pal[UI_P_HSEL]   = hsel;
+    ui_pal[UI_P_CELL]   = cell;
+    ui_pal[UI_P_LINE]   = line;
+    ui_pal[UI_P_TRACK]  = track;
+    ui_pal[UI_P_FG]     = fg;
+    ui_pal[UI_P_MUTED]  = muted;
+    ui_pal[UI_P_ACC]    = acc;
+    ui_pal[UI_P_ACC_HI] = acc_hi;
+    ui_pal[UI_P_GOLD]   = gold;
+    ui_pal[UI_P_OK]     = ok;
+    ui_pal[UI_P_WARN]   = warn;
+    ui_pal[UI_P_RED]    = red;
+    ui_pal[UI_P_BLUE]   = blue;
+}
+
 void ui_theme_set(int theme)
 {
     switch (theme > 5 ? 0 : theme) {
-    case 1:  /* BLACK: true black + white, no color */
-        ui_pal[UI_P_BG]      = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_PANEL]   = UI_RGB(2, 4, 2);
-        ui_pal[UI_P_HL]      = UI_RGB(3, 6, 3);
-        ui_pal[UI_P_HSEL]    = UI_RGB(8, 16, 8);
-        ui_pal[UI_P_CELL]    = UI_RGB(2, 4, 2);
-        ui_pal[UI_P_LINE]    = UI_RGB(12, 24, 12);
-        ui_pal[UI_P_TRACK]   = UI_RGB(6, 12, 6);
-        ui_pal[UI_P_FG]      = UI_RGB(31, 63, 31);
-        ui_pal[UI_P_MUTED]   = UI_RGB(16, 32, 16);
-        ui_pal[UI_P_ACC]     = UI_RGB(24, 48, 24);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(31, 63, 31);
-        ui_pal[UI_P_GOLD]    = UI_RGB(20, 40, 20);
-        ui_pal[UI_P_OK]      = UI_RGB(26, 52, 26);
-        ui_pal[UI_P_WARN]    = UI_RGB(20, 40, 20);
-        ui_pal[UI_P_RED]     = UI_RGB(28, 56, 28);
-        ui_pal[UI_P_BLUE]    = UI_RGB(31, 63, 31);
+    case 1:  /* BLACK: true black + white, no colour */
+        theme_set_basic(C8(0, 0, 0), C8(10, 10, 10), C8(20, 20, 20),
+                        C8(38, 38, 38), C8(16, 16, 16), C8(40, 40, 40),
+                        C8(28, 28, 28), C8(255, 255, 255), C8(142, 142, 147),
+                        C8(255, 255, 255), C8(255, 255, 255), C8(255, 255, 255),
+                        C8(235, 235, 235), C8(200, 200, 200), C8(255, 255, 255),
+                        C8(255, 255, 255));
         break;
-    case 2:  /* WHITE: true white + black, no color */
-        ui_pal[UI_P_BG]      = UI_RGB(31, 63, 31);
-        ui_pal[UI_P_PANEL]   = UI_RGB(28, 56, 28);
-        ui_pal[UI_P_HL]      = UI_RGB(26, 52, 26);
-        ui_pal[UI_P_HSEL]    = UI_RGB(22, 44, 22);
-        ui_pal[UI_P_CELL]    = UI_RGB(30, 60, 30);
-        ui_pal[UI_P_LINE]    = UI_RGB(16, 32, 16);
-        ui_pal[UI_P_TRACK]   = UI_RGB(24, 48, 24);
-        ui_pal[UI_P_FG]      = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_MUTED]   = UI_RGB(10, 20, 10);
-        ui_pal[UI_P_ACC]     = UI_RGB(8, 16, 8);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_GOLD]    = UI_RGB(12, 24, 12);
-        ui_pal[UI_P_OK]      = UI_RGB(6, 12, 6);
-        ui_pal[UI_P_WARN]    = UI_RGB(10, 20, 10);
-        ui_pal[UI_P_RED]     = UI_RGB(6, 12, 6);
-        ui_pal[UI_P_BLUE]    = UI_RGB(0, 0, 0);
+    case 2:  /* WHITE: true white + black, no colour */
+        theme_set_basic(C8(255, 255, 255), C8(245, 245, 245), C8(235, 235, 235),
+                        C8(214, 228, 255), C8(238, 238, 238), C8(214, 214, 214),
+                        C8(228, 228, 228), C8(0, 0, 0), C8(120, 120, 120),
+                        C8(0, 0, 0), C8(0, 0, 0), C8(120, 120, 120),
+                        C8(60, 60, 60), C8(90, 90, 90), C8(0, 0, 0),
+                        C8(0, 0, 0));
         break;
-    case 3:  /* LIGHT: white background with color accents */
-        ui_pal[UI_P_BG]      = UI_RGB(31, 63, 31);
-        ui_pal[UI_P_PANEL]   = UI_RGB(28, 56, 28);
-        ui_pal[UI_P_HL]      = UI_RGB(26, 52, 30);
-        ui_pal[UI_P_HSEL]    = UI_RGB(20, 48, 58);
-        ui_pal[UI_P_CELL]    = UI_RGB(30, 60, 30);
-        ui_pal[UI_P_LINE]    = UI_RGB(18, 36, 20);
-        ui_pal[UI_P_TRACK]   = UI_RGB(24, 48, 26);
-        ui_pal[UI_P_FG]      = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_MUTED]   = UI_RGB(10, 20, 14);
-        ui_pal[UI_P_ACC]     = UI_RGB(0, 28, 50);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(0, 40, 63);
-        ui_pal[UI_P_GOLD]    = UI_RGB(28, 40, 0);
-        ui_pal[UI_P_OK]      = UI_RGB(0, 44, 0);
-        ui_pal[UI_P_WARN]    = UI_RGB(31, 12, 0);
-        ui_pal[UI_P_RED]     = UI_RGB(31, 0, 0);
-        ui_pal[UI_P_BLUE]    = UI_RGB(0, 10, 45);
+    case 4:  /* DARK: soft black cards, blue accent */
+        theme_set_basic(C8(0, 0, 0), C8(28, 28, 30), C8(44, 44, 46),
+                        C8(12, 40, 66), C8(44, 44, 46), C8(58, 58, 60),
+                        C8(58, 58, 60), C8(255, 255, 255), C8(142, 142, 147),
+                        C8(10, 132, 255), C8(100, 210, 255), C8(255, 214, 10),
+                        C8(48, 209, 88), C8(255, 159, 10), C8(255, 69, 58),
+                        C8(10, 132, 255));
         break;
-    case 4:  /* DARK: black background with color accents */
-        ui_pal[UI_P_BG]      = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_PANEL]   = UI_RGB(2, 4, 3);
-        ui_pal[UI_P_HL]      = UI_RGB(3, 8, 8);
-        ui_pal[UI_P_HSEL]    = UI_RGB(6, 20, 20);
-        ui_pal[UI_P_CELL]    = UI_RGB(1, 3, 2);
-        ui_pal[UI_P_LINE]    = UI_RGB(8, 18, 18);
-        ui_pal[UI_P_TRACK]   = UI_RGB(4, 10, 10);
-        ui_pal[UI_P_FG]      = UI_RGB(31, 63, 31);
-        ui_pal[UI_P_MUTED]   = UI_RGB(14, 30, 28);
-        ui_pal[UI_P_ACC]     = UI_RGB(2, 40, 44);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(8, 60, 60);
-        ui_pal[UI_P_GOLD]    = UI_RGB(30, 46, 0);
-        ui_pal[UI_P_OK]      = UI_RGB(0, 50, 10);
-        ui_pal[UI_P_WARN]    = UI_RGB(31, 18, 0);
-        ui_pal[UI_P_RED]     = UI_RGB(31, 4, 4);
-        ui_pal[UI_P_BLUE]    = UI_RGB(8, 20, 31);
+    case 5:  /* GREEN: green phosphor */
+        theme_set_basic(C8(0, 0, 0), C8(0, 14, 4), C8(0, 22, 8),
+                        C8(0, 34, 14), C8(0, 18, 6), C8(0, 54, 18),
+                        C8(0, 40, 14), C8(180, 255, 180), C8(60, 170, 80),
+                        C8(60, 255, 120), C8(140, 255, 170), C8(200, 255, 120),
+                        C8(90, 255, 130), C8(230, 200, 60), C8(255, 90, 60),
+                        C8(90, 255, 130));
         break;
-    case 5:
-        ui_pal[UI_P_BG]      = UI_RGB(0, 0, 0);
-        ui_pal[UI_P_PANEL]   = UI_RGB(0, 8, 0);
-        ui_pal[UI_P_HL]      = UI_RGB(0, 12, 8);
-        ui_pal[UI_P_HSEL]    = UI_RGB(0, 16, 16);
-        ui_pal[UI_P_CELL]    = UI_RGB(0, 6, 0);
-        ui_pal[UI_P_LINE]    = UI_RGB(0, 28, 0);
-        ui_pal[UI_P_TRACK]   = UI_RGB(0, 16, 0);
-        ui_pal[UI_P_FG]      = UI_RGB(30, 60, 30);
-        ui_pal[UI_P_MUTED]   = UI_RGB(0, 48, 0);
-        ui_pal[UI_P_ACC]     = UI_RGB(1, 33, 31);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(3, 54, 50);
-        ui_pal[UI_P_GOLD]    = UI_RGB(31, 39, 2);
-        ui_pal[UI_P_OK]      = UI_RGB(6, 52, 11);
-        ui_pal[UI_P_WARN]    = UI_RGB(31, 17, 7);
-        ui_pal[UI_P_RED]     = UI_RGB(31, 0, 0);
-        ui_pal[UI_P_BLUE]    = UI_RGB(4, 10, 31);
-        break;
-    default:  /* OFF / default */
-        ui_pal[UI_P_BG]      = UI_RGB(1, 3, 2);
-        ui_pal[UI_P_PANEL]   = UI_RGB(3, 6, 4);
-        ui_pal[UI_P_HL]      = UI_RGB(2, 10, 8);
-        ui_pal[UI_P_HSEL]    = UI_RGB(3, 16, 13);
-        ui_pal[UI_P_CELL]    = UI_RGB(2, 5, 3);
-        ui_pal[UI_P_LINE]    = UI_RGB(5, 12, 7);
-        ui_pal[UI_P_TRACK]   = UI_RGB(4, 10, 6);
-        ui_pal[UI_P_FG]      = UI_RGB(30, 60, 30);
-        ui_pal[UI_P_MUTED]   = UI_RGB(17, 35, 19);
-        ui_pal[UI_P_ACC]     = UI_RGB(1, 33, 31);
-        ui_pal[UI_P_ACC_HI]  = UI_RGB(3, 54, 50);
-        ui_pal[UI_P_GOLD]    = UI_RGB(31, 39, 2);
-        ui_pal[UI_P_OK]      = UI_RGB(6, 52, 11);
-        ui_pal[UI_P_WARN]    = UI_RGB(31, 17, 7);
-        ui_pal[UI_P_RED]     = UI_RGB(31, 0, 0);
-        ui_pal[UI_P_BLUE]    = UI_RGB(4, 10, 31);
+    case 3:  /* LIGHT (explicit) */
+    default: /* OFF / default: light surface, white cards, blue accent */
+        theme_set_basic(C8(242, 242, 247), C8(255, 255, 255), C8(232, 232, 237),
+                        C8(224, 239, 255), C8(239, 239, 244), C8(214, 214, 219),
+                        C8(229, 229, 234), C8(0, 0, 0), C8(122, 122, 128),
+                        C8(10, 132, 255), C8(0, 110, 230), C8(255, 149, 0),
+                        C8(52, 199, 89), C8(255, 149, 0), C8(255, 59, 48),
+                        C8(10, 132, 255));
         break;
     }
 }
@@ -460,6 +421,18 @@ void ui_init(void)
     ui_theme_set(s_theme);
     display_fill_screen(UI_BG);
     display_flush();
+}
+
+/* v2 공용 페이지 헤더: 16px 제목 + 오른쪽 작은 보조 텍스트 */
+void ui_page_header(const char *title, const char *right)
+{
+    display_fill_rect(0, 0, UI_W, 20, UI_BG);
+    display_draw_text(10, 2, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
+                      DISPLAY_DATUM_TL);
+    if (right && right[0]) {
+        display_draw_text(UI_W - 10, 6, right, DISPLAY_FONT_TINY, UI_MUTED,
+                          UI_BG, DISPLAY_DATUM_TR);
+    }
 }
 
 void ui_draw_header(const ui_state_t *s)

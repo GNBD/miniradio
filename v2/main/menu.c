@@ -56,7 +56,7 @@
 #include "weather.h"
 #include "hmi.h"
 #include "ble.h"
-static bool s_opt_quick;
+#include "ui_shell.h"
 static bool s_opt_force_radio;
 #define QUICK_ITEMS 4
 
@@ -185,7 +185,6 @@ void rmenu_build(void)
              mode_str(s_ui.mode));
     snprintf(s_rbuf[RM_BW], sizeof(s_rbuf[RM_BW]), "%s", bw_label());
 
-    int slot = mode_slot(s_ui.mode);
     if (step_idx_cur() < 0) {
         snprintf(s_rbuf[RM_STEP], sizeof(s_rbuf[RM_STEP]), "BAND");
     } else {
@@ -350,16 +349,6 @@ void settings_build(void)
              (s_eibi_state == 1) ? "BUSY"
              : eibi_available() ? "READY" : "NONE");
     snprintf(s_sbuf[ST_ABOUT], sizeof(s_sbuf[ST_ABOUT]), "INFO");
-    {
-        int qc = 0;
-        for (int i = 0; i < QA_COUNT; ++i) {
-            if (s_quick_mask & (1u << i)) {
-                ++qc;
-            }
-        }
-        snprintf(s_sbuf[ST_QUICKSET], sizeof(s_sbuf[ST_QUICKSET]), "%d/%d",
-                 qc, QUICK_MAX);
-    }
 
     /* 값 버퍼를 표시 순서로 매핑 */
     for (int i = 0; i < s_settings.count; ++i) {
@@ -801,6 +790,7 @@ void options_open(int page, int item)
         }
     }
 
+    s_hold_ring = false;
     s_opt_page = page;
     s_opt_item = item;
     s_hmi = HMI_OPT;
@@ -1120,7 +1110,6 @@ bool menu_item_is_action(int item)
     }
     return (id == RM_BACK || id == RM_SEEK || id == RM_SCAN ||
             id == RM_FAV || id == RM_SETTINGS || id == RM_VOLUME ||
-            id == RM_MULTIMEDIA ||
             (id >= RM_MOD_A && id <= RM_MOD_H));
 }
 
@@ -1191,8 +1180,7 @@ void menu_action(int item)
         open_favorites();
         break;
     case RM_MULTIMEDIA:
-        /* MULTIMEDIA → 타일형 앱 목록 (WEATHER 등) */
-        open_multimedia();
+        shell_open();
         break;
     case RM_SCAN:
         spectrum_scan_start();
@@ -1219,120 +1207,6 @@ void menu_action(int item)
         if (!mod_hit) {
             toast("NO MOD");
         }
-        break;
-    default:
-        break;
-    }
-}
-
-int quick_pop(uint16_t m)
-{
-    int c = 0;
-    while (m) {
-        m &= (uint16_t)(m - 1);
-        ++c;
-    }
-    return c;
-}
-
-int quick_build(uint8_t *out)
-{
-    int n = 0;
-    for (int i = 0; i < QA_COUNT && n < QUICK_MAX; ++i) {
-        if (!(s_quick_mask & (1u << i))) {
-            continue;
-        }
-        bool fm = (s_ui.mode == RADIO_MODE_FM);
-        if ((i == QA_ATS_LIST || i == QA_ATS_RUN ||
-             i == QA_RDS || i == QA_STEREO) && !fm) {
-            continue;
-        }
-        if (i == QA_SCAN && band_is_ssb(s_ui.mode)) {
-            continue;
-        }
-        out[n++] = (uint8_t)i;
-    }
-    return n;
-}
-
-void quick_exec(int qa)
-{
-    switch (qa) {
-    case QA_VOLUME:
-        open_volume(false);
-        break;
-    case QA_ATS_LIST:
-        if (s_ui.mode == RADIO_MODE_FM) {
-            open_ats_list();
-        }
-        break;
-    case QA_FAVORITES:
-        open_favorites();
-        break;
-    case QA_SCREEN_OFF:
-        display_set_backlight(false);
-        s_screen_off = true;
-        s_hmi = HMI_TUNE;
-        ui_draw_all(&s_ui);
-        break;
-    case QA_SEEK:
-        /* Do not route through menu_action(): it expects a filtered
-           menu cursor position, not an RM_* id. */
-        page_radio();
-        s_hmi = HMI_SEEK;
-        s_ui.seek_mode = true;
-        s_nav_ms = now_ms();
-        toast("SEEK: turn");
-        break;
-    case QA_SCAN:
-        if (!band_is_ssb(s_ui.mode)) {
-            spectrum_scan_start();
-        }
-        break;
-    case QA_ATS_RUN:
-        if (s_ui.mode == RADIO_MODE_FM) {
-            page_radio();
-            ats_start();
-        }
-        break;
-    case QA_RDS:
-        if (s_ui.mode == RADIO_MODE_FM) {
-            s_rds_on = !s_rds_on;
-            s_ui.rds_on = s_rds_on;
-            if (s_radio_ok) {
-                si4732_rds_enable(&s_radio, s_rds_on);
-            }
-            rds_parser_reset(&s_rds);
-            mark_change();
-            page_radio();
-        }
-        break;
-    case QA_STEREO:
-        if (s_ui.mode == RADIO_MODE_FM) {
-            s_stereo_force = !s_stereo_force;
-            if (s_radio_ok) {
-                si4732_set_stereo(&s_radio, s_stereo_force);
-            }
-            mark_change();
-            page_radio();
-        }
-        break;
-    case QA_BAND:
-        set_band((s_ui.band_idx + 1) % (int)band_count);
-        page_radio();
-        break;
-    case QA_STEP:
-        s_opt_quick = true;
-        page_radio();
-        options_open(HMI_MENU, RM_STEP);
-        break;
-    case QA_BW:
-        s_opt_quick = true;
-        page_radio();
-        options_open(HMI_MENU, RM_BW);
-        break;
-    case QA_SETTINGS:
-        page_set();
         break;
     default:
         break;
@@ -1367,14 +1241,15 @@ void options_close(bool apply)
         /* ATS 선택 시 실제 시작/목록으로 화면 전환 */
         return;
     }
-    if (s_opt_quick) {
-        s_opt_quick = false;
-        page_radio();
-        return;
-    }
-    s_hmi = (s_opt_page == HMI_MENU) ? HMI_MENU : HMI_SET;
+    /* 옵션 시트를 닫으면 새 셸 안에서 원래 화면으로 돌아간다
+       (구형 설정 화면으로 내려가지 않는다) */
     s_nav_ms = now_ms();
-    page_redraw();
+    if (s_opt_page == HMI_MENU) {
+        s_hmi = HMI_MENU;
+        shell_redraw();
+    } else {
+        shell_return();
+    }
 }
 
 /* 옵션 값 이동 */

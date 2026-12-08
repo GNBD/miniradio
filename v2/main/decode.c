@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
 #include "esp_err.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -28,6 +29,7 @@
 typedef enum {
     DECODE_MODE_CW = 0,
     DECODE_MODE_RTTY,
+    DECODE_MODE_SSTV,
 } decode_mode_t;
 
 static decode_mode_t s_mode = DECODE_MODE_CW;
@@ -59,6 +61,13 @@ static int  s_rtty_bitcount;
 static uint8_t s_rtty_data;
 static bool s_rtty_figs;
 
+/* SSTV: 최근 수신 엔벨로프를 열 단위로 쌓아 둔다 (실제 ADC 값) */
+#define SSTV_W 152
+#define SSTV_H 40
+static uint8_t s_sstv_img[SSTV_H][SSTV_W];
+static int     s_sstv_col;
+static int     s_sstv_filled;
+
 static const struct {
     const char *code;
     char ch;
@@ -88,6 +97,39 @@ static const char s_baudot_figs[32] = {
     ',', '!', ':', '(', '5', '"', ')', '2', '#', '6', '0', '1',
     '9', '?', '&', 0x01, '.', '/', ';', 0x02,
 };
+
+static void sstv_push(const int16_t *block)
+{
+    int lo = 32767;
+    int hi = -1;
+    for (int i = 0; i < DECODE_BLOCK; ++i) {
+        int v = block[i];
+        if (v < lo) { lo = v; }
+        if (v > hi) { hi = v; }
+    }
+    int span = hi - lo;
+    if (span < 8) {
+        span = 8;
+    }
+    if (s_sstv_col >= SSTV_W) {
+        for (int y = 0; y < SSTV_H; ++y) {
+            memmove(&s_sstv_img[y][0], &s_sstv_img[y][1], SSTV_W - 1);
+        }
+        s_sstv_col = SSTV_W - 1;
+    }
+    for (int y = 0; y < SSTV_H; ++y) {
+        int i = y * DECODE_BLOCK / SSTV_H;
+        int v = (block[i] - lo) * 255 / span;
+        if (v < 0) { v = 0; }
+        if (v > 255) { v = 255; }
+        s_sstv_img[y][s_sstv_col] = (uint8_t)v;
+    }
+    s_sstv_col++;
+    if (s_sstv_col > s_sstv_filled) {
+        s_sstv_filled = s_sstv_col;
+    }
+    s_changed = true;
+}
 
 static void text_clear(void)
 {
@@ -395,8 +437,10 @@ bool decode_poll(uint32_t now)
     }
     if (s_mode == DECODE_MODE_CW) {
         cw_process();
-    } else {
+    } else if (s_mode == DECODE_MODE_RTTY) {
         rtty_process();
+    } else {
+        sstv_push(s_block);
     }
     return s_changed;
 }
@@ -411,13 +455,27 @@ void decode_set_gpio(int pin)
 
 void decode_set_mode(int idx)
 {
-    s_mode = (idx == 1) ? DECODE_MODE_RTTY : DECODE_MODE_CW;
+    if (idx == 1) {
+        s_mode = DECODE_MODE_RTTY;
+    } else if (idx == 2) {
+        s_mode = DECODE_MODE_SSTV;
+    } else {
+        s_mode = DECODE_MODE_CW;
+    }
 }
 
 void decode_cycle_mode(void)
 {
-    s_mode = (s_mode == DECODE_MODE_CW) ? DECODE_MODE_RTTY
-                                        : DECODE_MODE_CW;
+    switch (s_mode) {
+    case DECODE_MODE_CW:   s_mode = DECODE_MODE_RTTY; break;
+    case DECODE_MODE_RTTY: s_mode = DECODE_MODE_SSTV; break;
+    default:               s_mode = DECODE_MODE_CW;   break;
+    }
+    if (s_mode == DECODE_MODE_SSTV) {
+        memset(s_sstv_img, 0, sizeof(s_sstv_img));
+        s_sstv_col = 0;
+        s_sstv_filled = 0;
+    }
     text_clear();
     cw_reset();
     rtty_reset();
@@ -452,7 +510,19 @@ bool decode_running(void)
 
 const char *decode_mode_str(void)
 {
-    return s_mode == DECODE_MODE_CW ? "CW" : "RTTY";
+    switch (s_mode) {
+    case DECODE_MODE_CW:   return "CW";
+    case DECODE_MODE_RTTY: return "RTTY";
+    default:               return "SSTV";
+    }
+}
+
+const uint8_t *decode_image(int *w, int *h, int *filled)
+{
+    if (w) { *w = SSTV_W; }
+    if (h) { *h = SSTV_H; }
+    if (filled) { *filled = s_sstv_filled; }
+    return &s_sstv_img[0][0];
 }
 
 int decode_gpio(void)

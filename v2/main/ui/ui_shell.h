@@ -3,8 +3,8 @@
  * Copyright (c) miniradio Contributors
  * Copyright (c) 2026 GNBD
  *
- * UI shell: 5x2 category grid, card style category pages, 3x2 quick
- * popup, rounded level sliders and the small non-blocking animation engine.
+ * UI shell: 5x2 category grid, card style category pages, rounded level
+ * sliders and the small non-blocking animation engine.
  *
  * This source file is licensed under the MIT License.
  */
@@ -35,13 +35,7 @@ void shell_return(void);               /* 하위 화면에서 카테고리로 �
 int  shell_cat(void);                  /* 열려 있는 카테고리 */
 int  shell_level(void);                /* 0=그리드, 1=카테고리 */
 
-/* --- 퀵 팝업 (3x2) --- */
-void quick_open(void);
-void quick_move(int d);
-void quick_press(bool long_press);
-void quick_draw(void);
-
-/* --- 레벨 슬라이더 --- */
+/* --- 레벨 슬라이더 (상단 가로 알약) --- */
 void slider_volume_draw(const ui_state_t *s);
 void slider_bright_draw(void);
 
@@ -51,7 +45,7 @@ void anim_tick(uint32_t now);
 bool anim_busy(void);
 void anim_cancel(void);
 
-enum { ANIM_NONE = 0, ANIM_FORWARD, ANIM_BACK, ANIM_POPUP };
+enum { ANIM_NONE = 0, ANIM_FORWARD, ANIM_BACK };
 
 #ifdef __cplusplus
 }

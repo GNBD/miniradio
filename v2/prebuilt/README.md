@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 1,821,760 | `2fed188a801808dbe9b77e8a0e45478202ef053985ccbf7f84f0a3782f02aec0` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 1,756,224 | `3bef3c9d51e9b22f9a70080ddcf0963405a2cfc213bb3c59f73889848a7beedd` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 1,816,512 | `7f19dd5f3aa19b5c8fc16d7ccc68e4482f503b3e5d8e79b6d3bab7c5c8aac97a` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 1,750,976 | `bc57f359935118fc455d221df3ee125c834d3e13b93772f93d3ad0e2f67e50a4` |
 | `bootloader.bin` | `0x0` | 22,496 | `6c2a858b21dee8860d54d6a98644923c8c2540ad0ad12277d888a3bfb930a64e` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -34,20 +34,21 @@ ffat 0x710000 1.3M | recovery 0x860000 1.6M | littlefs 0xA00000 5.6M
 rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 ```
 
-## What changed from v1
+## UI in this build
 
-The hardware layer, radio stack and every add-on feature are the v1 sources
-unchanged (`components/`, board/encoder/SI4732/audio paths, Wi-Fi TX power
-settings, `partitions.csv`, `sdkconfig.defaults`). Only the UI layer is new:
-
-* card main screen (5 status tiles, hero card with STEREO/MONO, RDS/EiBi line,
-  RSSI/SNR meters, AGC/SM/AVC/SQ/de-emphasis strip)
-* 5x2 page-turned category grid (10 tiles per page, page dots)
-* card list category pages with live values, switches and `>` sub pages
-* 3x2 quick popup
-* rounded level sliders for volume and brightness
-* light non-blocking transitions for menus, popup and boot, switchable under
-  Display > Animations
+* main screen matching the cleaner card layout: top bar, five live tiles,
+  hero card with STEREO/MONO, centred frequency + unit, RDS/EiBi line,
+  RSSI/SNR meters, band dial ruler and the AGC/SM/AVC/SQ/de-emphasis strip
+* short press on the main screen cycles the five tiles (encoder changes the
+  focused value), long press opens Settings
+* 5x2 page-turned category grid; card category pages with live values,
+  switches and `>` sub pages; option sheet with an accent-coloured selection
+* volume and brightness share one top horizontal level pill
+* 12-frame ease-out menu slide (Display > Animations switches it off)
+* decoder overlay under the frequency card (CW / RTTY text, SSTV image area)
+* card list Favorites / ATS list, card Splash / About pages
+* the old app grid / MORE list and the old settings list are gone; every
+  screen is reached from the 5x2 grid and returns to it
 * 4x10 keypad with the `DEL / aA / !@# / SPC / OK` bar (v1 layout kept)
 
 Details and screenshots: `../docs/ui.md`, `../docs/screenshots/`.

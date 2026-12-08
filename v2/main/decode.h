@@ -26,6 +26,10 @@ int         decode_gpio(void);
 int         decode_level(void);
 const char *decode_text(void);
 
+/* SSTV 모드에서 쌓인 수신 엔벨로프 (SSTV_W x SSTV_H, 8비트 밝기).
+   실제 ADC 샘플에서 만든 값이며, filled 는 지금까지 채워진 열 수다. */
+const uint8_t *decode_image(int *w, int *h, int *filled);
+
 #ifdef __cplusplus
 }
 #endif

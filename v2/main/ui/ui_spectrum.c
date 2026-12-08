@@ -148,51 +148,105 @@ void ui_draw_spectrum(const ui_state_t *s, const char *band, uint32_t min_hz,
     }
 }
 
+/* 디코더 / SSTV 오버레이.
+   주파수 히어로 카드(45..103)는 그대로 두고, 그 아래
+   RSSI/SNR + 눈금자 자리(y104..168)만 덮어쓴다. */
+static void sstv_image(int x, int y, int w, int h)
+{
+    int iw = 0, ih = 0, filled = 0;
+    const uint8_t *img = decode_image(&iw, &ih, &filled);
+    if (!img || iw <= 0 || ih <= 0) {
+        return;
+    }
+    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w,
+                            (uint16_t)h, 6, UI_BG);
+    if (filled <= 0) {
+        display_draw_text((int16_t)(x + w / 2), (int16_t)(y + h / 2 - 4),
+                          "WAIT", DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TC);
+        return;
+    }
+    int pw = w / iw;
+    if (pw < 1) { pw = 1; }
+    int ph = h / ih;
+    if (ph < 1) { ph = 1; }
+    for (int col = 0; col < filled && col < iw; ++col) {
+        for (int row = 0; row < ih; ++row) {
+            uint8_t v = img[row * iw + col];
+            /* 엔벨로프 밝기를 회색조로 */
+            uint16_t g = (uint16_t)UI_RGB((v >> 3), (v >> 2), (v >> 3));
+            display_fill_rect((int16_t)(x + col * pw),
+                              (int16_t)(y + row * ph),
+                              (uint16_t)pw, (uint16_t)ph, g);
+        }
+    }
+}
+
 void ui_decode_refresh(void)
 {
-    display_fill_rect(6, 72, 308, 96, UI_BG);
-    panel(6, 72, 308, 96, 8, UI_PANEL, UI_LINE);
+    const int x = 6;
+    const int y = SIG_Y;
+    const int w = 308;
+    const int h = UI_H - SIG_Y - 2;
+
+    display_fill_rect(0, SIG_Y, UI_W, UI_H - SIG_Y, UI_BG);
+    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
+                            12, UI_PANEL);
+    display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
+                            12, UI_LINE);
+
+    bool err = strncmp(decode_text(), "ADC ERR", 7) == 0;
+    bool sstv = strcmp(decode_mode_str(), "SSTV") == 0;
 
     char title[32];
-    snprintf(title, sizeof(title), "DECODE %s  GPIO %d",
-             decode_mode_str(), decode_gpio());
-    display_draw_text(10, 74, title, DISPLAY_FONT_TINY, UI_GOLD, UI_PANEL,
+    snprintf(title, sizeof(title), "DECODE  %s", decode_mode_str());
+    display_draw_text((int16_t)(x + 10), (int16_t)(y + 4), title,
+                      DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
                       DISPLAY_DATUM_TL);
 
-    const char *st = strncmp(decode_text(), "ADC ERR", 7) == 0
-                     ? "ERR" : "RUN";
-    display_draw_text(UI_W - 10, 74, st, DISPLAY_FONT_TINY,
-                      st[0] == 'E' ? UI_RED : UI_OK, UI_PANEL,
-                      DISPLAY_DATUM_TR);
+    char st[16];
+    snprintf(st, sizeof(st), "%s  GPIO %d", err ? "ERR" : "LIVE",
+             decode_gpio());
+    display_draw_text((int16_t)(x + w - 10), (int16_t)(y + 4), st,
+                      DISPLAY_FONT_TINY,
+                      err ? UI_RED : UI_OK, UI_PANEL, DISPLAY_DATUM_TR);
 
-    display_draw_text(10, 86, "SIG", DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
+    if (sstv) {
+        sstv_image(x + 8, y + 15, w - 16, h - 22);
+        return;
+    }
+
+    display_draw_text((int16_t)(x + 10), (int16_t)(y + 15), "SIG",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TL);
-    bar(32, 88, 278, 4, decode_level(), 100, UI_OK);
+    bar(x + 32, y + 18, w - 44, 4, decode_level(), 100, UI_OK);
 
-    display_fill_rect(8, 96, 304, 54, UI_PANEL);
     const char *txt = decode_text();
     int len = (int)strlen(txt);
-    const int per = 44;
-    int start = len > per * 4 ? len - per * 4 : 0;
+    const int per = 36;
+    int start = len > per * 2 ? len - per * 2 : 0;
     if (len == 0) {
-        display_draw_text(10, 98, "WAIT...", DISPLAY_FONT_SMALL, UI_MUTED,
-                          UI_PANEL, DISPLAY_DATUM_TL);
+        display_draw_text((int16_t)(x + 10), (int16_t)(y + 26), "WAIT...",
+                          DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
+                          DISPLAY_DATUM_TL);
     } else {
-        for (int i = 0; i < 4 && start < len; ++i) {
+        for (int i = 0; i < 2 && start < len; ++i) {
             int n = len - start;
             if (n > per) {
                 n = per;
             }
-            char buf[48];
+            char buf[40];
             memcpy(buf, txt + start, (size_t)n);
             buf[n] = '\0';
-            display_draw_text(10, 98 + i * 13, buf, DISPLAY_FONT_SMALL,
-                              UI_FG, UI_PANEL, DISPLAY_DATUM_TL);
+            display_draw_text((int16_t)(x + 10), (int16_t)(y + 26 + i * 15),
+                              buf, DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
+                              DISPLAY_DATUM_TL);
             start += n;
         }
     }
 
-    display_draw_text(10, 154, "TURN:GPIO  CLICK:MODE  HOLD:EXIT",
+    display_draw_text((int16_t)(x + 10), (int16_t)(y + h - 10),
+                      "TURN:GPIO  CLICK:MODE  HOLD:EXIT",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TL);
 }
