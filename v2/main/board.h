@@ -1,97 +1,52 @@
 /*
  * SPDX-License-Identifier: MIT
+ * Copyright (c) miniradio Contributors
  * Copyright (c) 2026 GNBD
  *
- * ATS-Mini (ESP32-S3 N16R8 + SI4732 + ST7789 8080) 보드 서비스.
- * 핀 맵은 miniradio `main/board.h`와 esp32-si4732 하드웨어 문서를 따른다.
- * 애플리케이션 코드는 이 헤더 하나만 보고, 실제 구현은 board.c가 맡는다.
+ * ATS Mini 보드 핀 맵.
+ * 출처: https://esp32-si4732.github.io/ats-mini/hardware.html (Pinout)
  */
 #pragma once
 
-#include <stdint.h>
-#include <stdbool.h>
-#include <stddef.h>
+#include "driver/gpio.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+/* ---- 전원 제어 ---- */
+#define BOARD_RADIO_EN_GPIO      15   /* 1 = SI4732용 LDO 인가 */
+#define BOARD_AMP_EN_GPIO        10   /* 1 = 오디오 앰프 인가 */
+#define BOARD_AUDIO_MUTE_GPIO     3   /* 1 = L/R 음소거 */
+#define BOARD_VBAT_ADC_GPIO       4   /* 배터리 전압 ADC (IO4/ADC1_CH3) */
 
-/* ---- 전원 계통 ---- */
+/* ---- SI4732 (I²C) ---- */
+#define BOARD_I2C_PORT           I2C_NUM_0
+#define BOARD_I2C_SCL_GPIO      17
+#define BOARD_I2C_SDA_GPIO      18
+#define BOARD_I2C_FREQ_HZ      100000
+#define BOARD_SI4732_RESET_GPIO  16   /* SI4732 RESET (active low) */
 
-#define ATS_PIN_RADIO_EN      15   /* 1 = SI4732 LDO */
-#define ATS_PIN_AMP_EN        10   /* 1 = NS4160 앰프 */
-#define ATS_PIN_AUDIO_MUTE     3   /* 1 = 음소거 */
-#define ATS_PIN_VBAT_ADC       4   /* 배터리 전압 (ADC1_CH3) */
-
-/* ---- SI4732 (I2C0) ---- */
-
-#define ATS_PIN_I2C_SCL       17
-#define ATS_PIN_I2C_SDA       18
-#define ATS_PIN_SI4732_RESET  16   /* active low */
-#define ATS_I2C_ADDR          0x11
-
-/* ---- ST7789 (8080 병렬 8비트, 170x320 패널을 눕혀 320x170) ---- */
-
-#define ATS_PIN_LCD_RST        5
-#define ATS_PIN_LCD_CS         6
-#define ATS_PIN_LCD_DC         7
-#define ATS_PIN_LCD_WR         8
-#define ATS_PIN_LCD_RD         9
-#define ATS_PIN_LCD_BL        38
-
-#define ATS_PIN_LCD_D0        39
-#define ATS_PIN_LCD_D1        40
-#define ATS_PIN_LCD_D2        41
-#define ATS_PIN_LCD_D3        42
-#define ATS_PIN_LCD_D4        45
-#define ATS_PIN_LCD_D5        46
-#define ATS_PIN_LCD_D6        47
-#define ATS_PIN_LCD_D7        48
-
-#define ATS_LCD_WIDTH        320
-#define ATS_LCD_HEIGHT       170
-#define ATS_LCD_GAP_X          0
-#define ATS_LCD_GAP_Y         35
+/* ---- LCD ST7789 (8080 병렬 8비트) ----
+   실 패널: 170x320 ST7789 (원본 setRotation(3) = MADCTL MV|MY → 가로 320x170).
+   offset_x=35 창 보정은 드라이버 gap으로 적용 (원본 Display.h 기준). */
+#define BOARD_LCD_RST_GPIO        5
+#define BOARD_LCD_CS_GPIO         6
+#define BOARD_LCD_DC_GPIO         7
+#define BOARD_LCD_WR_GPIO         8   /* WR = 픽셀 클럭 */
+#define BOARD_LCD_RD_GPIO         9   /* RD (구동 X, 항상 HIGH) */
+#define BOARD_LCD_BL_GPIO         38   /* 백라이트 */
+#define BOARD_LCD_D0_GPIO         39
+#define BOARD_LCD_D1_GPIO         40
+#define BOARD_LCD_D2_GPIO         41
+#define BOARD_LCD_D3_GPIO         42
+#define BOARD_LCD_D4_GPIO         45
+#define BOARD_LCD_D5_GPIO         46
+#define BOARD_LCD_D6_GPIO         47
+#define BOARD_LCD_D7_GPIO         48
+#define BOARD_LCD_WIDTH           320
+#define BOARD_LCD_HEIGHT          170
+#define BOARD_LCD_ROTATE_LANDSCAPE 1   /* MADCTL = MV|MY (0xA0) */
+#define BOARD_LCD_GAP_X           0    /* CASET 보정 (원본 offset_x → 회전 후 colstart) */
+#define BOARD_LCD_GAP_Y           35   /* RASET 보정 (원본 offset_x → 회전 후 rowstart) */
 
 /* ---- EC11 엔코더 ---- */
-
-#define ATS_PIN_ENC_A          2
-#define ATS_PIN_ENC_B          1
-#define ATS_PIN_ENC_SW        21   /* active low, 내부 풀업 */
-
-/* ---- 서비스 ---- */
-
-#ifndef MR_SIM
-#include "esp_err.h"
-esp_err_t board_init(void);
-#endif
-
-void ats_mini_radio_power(bool on);
-void ats_mini_si_reset(void);
-void ats_mini_amp_enable(bool on);
-void ats_mini_audio_mute(bool mute);
-void ats_mini_backlight(uint8_t percent);
-void ats_mini_power_off(void);
-
-int  ats_mini_battery_mv(void);
-uint8_t ats_mini_enc_pins(void);
-
-/* 설정 저장: NVS "settings" 파티션의 한 블롭 */
-int  ats_mini_nv_read(void *buf, size_t len);
-int  ats_mini_nv_write(const void *buf, size_t len);
-
-/* Lua Root API: GPIO / I2C */
-#define ATS_GPIO_IN       0
-#define ATS_GPIO_OUT      1
-#define ATS_GPIO_PULLUP   2
-
-int  ats_mini_gpio_config(int pin, int mode);
-int  ats_mini_gpio_read_pin(int pin);
-int  ats_mini_gpio_write_pin(int pin, int value);
-
-int  ats_mini_i2c_xfer(uint8_t addr, const void *wr, size_t wrlen,
-                       void *rd, size_t rdlen);
-
-#ifdef __cplusplus
-}
-#endif
+#define BOARD_ENC_A_GPIO          2
+#define BOARD_ENC_B_GPIO          1
+#define BOARD_ENC_PUSH_GPIO      21
