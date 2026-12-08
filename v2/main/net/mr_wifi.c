@@ -418,12 +418,29 @@ bool mr_wifi_scan_done(void) { return s_scan_done; }
 
 int mr_wifi_scan_count(void)
 {
-    return s_ap_count;
+    int n;
+
+    if (s_ap_lock) {
+        xSemaphoreTake(s_ap_lock, portMAX_DELAY);
+    }
+
+    n = s_ap_count;
+
+    if (s_ap_lock) {
+        xSemaphoreGive(s_ap_lock);
+    }
+
+    return n;
 }
 
 const mr_wifi_ap_t *mr_wifi_scan_at(int idx)
 {
-    if (idx < 0 || idx >= s_ap_count) {
+    if (idx < 0) {
+        return NULL;
+    }
+
+    /* 반환 포인터는 스캔 태스크가 갱신할 수 있다(짧은 읽기용). */
+    if (idx >= s_ap_count) {
         return NULL;
     }
 

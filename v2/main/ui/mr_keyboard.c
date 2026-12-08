@@ -495,6 +495,12 @@ bool mr_keyboard_prompt_pending_open(void)
 
   pthread_mutex_lock(&s_pm);
 
+  if (s_kb.active)
+    {
+      pthread_mutex_unlock(&s_pm);
+      return false;
+    }
+
   if (s_pending && !s_prompt_done)
     {
       snprintf(title, sizeof(title), "%s", s_prompt_title);
