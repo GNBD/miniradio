@@ -23,6 +23,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "nvs_flash.h"
+#include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 
 #include "board.h"
@@ -50,9 +51,24 @@ static void boot_screen(const char *l1, const char *l2, int progress)
 
 static void console_setup(void)
 {
-  /* USB-Serial/JTAG VFS: read()로 mrput 명령을 받는다 */
+  /* USB-Serial/JTAG VFS: read()로 mrput 명령을 받는다.
+   * RX는 인터럽트 드라이버로 받아 블로킹 read가 가능하게 한다.
+   * (로그 출력은 ESP-IDF 콘솔 경로를 그대로 쓴다.) */
+  usb_serial_jtag_driver_config_t cfg =
+  {
+    .tx_buffer_size = 256,
+    .rx_buffer_size = 1024,
+  };
+
+  esp_err_t err = usb_serial_jtag_driver_install(&cfg);
+
   usb_serial_jtag_vfs_register();
-  usb_serial_jtag_vfs_use_driver();
+
+  if (err == ESP_OK || err == ESP_ERR_INVALID_STATE)
+    {
+      usb_serial_jtag_vfs_use_driver();
+    }
+
   usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_CR);
   usb_serial_jtag_vfs_set_tx_line_endings(ESP_LINE_ENDINGS_CRLF);
 }

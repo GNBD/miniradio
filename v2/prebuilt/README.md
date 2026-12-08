@@ -4,8 +4,8 @@ ESP-IDF **v5.5.2**, target **ESP32-S3 (N16R8, 16 MB)**, flash **qio / 80 MHz**.
 
 | 파일 | 크기 | SHA-256 |
 |---|---|---|
-| `miniradio-v2-merged.bin` | 1,158,336 B | `f00bd7a2c6fd04438e85104d8660d769269574393c40c0dd2068e5d968b89cdb` |
-| `miniradio-v2.bin` | 1,092,800 B | `8265c8e5c520e2dc885305523c0687b4e87184a1d17f2186484f1392bd7fa15a` |
+| `miniradio-v2-merged.bin` | 1,163,872 B | `c7c2f38386b674bb15744834dee3fc922f179b96f702b3aa0ff35edcdf1c024a` |
+| `miniradio-v2.bin` | 1,098,336 B | `f48b5cf5f82d7e0b4092ee0f7a681045f4a51a616c719147088bdbc590ad33ab` |
 | `bootloader.bin` | 22,496 B | `4b064e2a5914f2b92c8c2af4f7ebacd72f561329202d415cdfbe5133906dd205` |
 | `partition-table.bin` | 3,072 B | `bb12a669eac09125335f2674a8bf7050cfa6a9cef519ec4da01d690c3c1cf651` |
 
