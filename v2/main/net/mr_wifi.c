@@ -222,7 +222,9 @@ bool mr_wifi_init(void)
 
     if (s_enabled) {
         wifi_start();
-        if (s_saved_ssid[0] != 0) {
+        if (s_saved_ssid[0] == 0) {
+            set_state(MR_WIFI_IDLE);
+        } else {
             wifi_config_t wc = { 0 };
             snprintf((char *)wc.sta.ssid, sizeof(wc.sta.ssid), "%.31s", s_saved_ssid);
             snprintf((char *)wc.sta.password, sizeof(wc.sta.password), "%.63s", s_saved_pass);
