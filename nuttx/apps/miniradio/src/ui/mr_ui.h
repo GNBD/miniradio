@@ -25,7 +25,11 @@ typedef enum
   VIEW_LIST,
   VIEW_SCAN,
   VIEW_ABOUT,
-  VIEW_SLEEP
+  VIEW_SLEEP,
+  VIEW_ADDONS,       /* Lua 애드온 목록 */
+  VIEW_FILES,        /* /flash 파일 관리자 */
+  VIEW_CONFIRM,      /* 삭제 등 확인 시트 */
+  VIEW_ADDON         /* 실행 중인 애드온이 화면을 점유 */
 } mr_view_t;
 
 typedef enum
@@ -46,8 +50,10 @@ typedef enum
 } mr_list_t;
 
 #define MR_MENU_PAGES 5
-#define MR_MENU_ROWS  6
+#define MR_MENU_ROWS  10
 #define MR_LIST_ROWS  4
+#define MR_FILE_ROWS  40
+#define MR_FILE_NAME  32
 
 typedef struct
 {
@@ -83,6 +89,19 @@ typedef struct
   char      ps[9];
   char      rds_rt[65];
 
+  /* 애드온 목록·파일 관리자 */
+  int16_t   addon_sel;
+  int16_t   addon_top;
+  int16_t   file_sel;
+  int16_t   file_top;
+  char      path[80];           /* 파일 관리자 현재 디렉터리 */
+
+  /* 확인 시트 */
+  char      cf_title[32];
+  char      cf_msg[48];
+  uint8_t   cf_kind;            /* 1 = 파일 삭제 */
+  uint8_t   cf_sel;             /* 0 = Delete, 1 = Cancel */
+
   uint32_t  now;
   uint32_t  clock_sec;
 } mr_ui_t;
@@ -113,6 +132,24 @@ void mr_draw_boot(const char *line1, const char *line2, int progress);
 void mr_ui_flush_all(void);
 
 uint32_t mr_millis(void);
+
+/* 프레임버퍼/표시 잠금. 애드온 스레드와 UI 스레드가 같은 화면을 만질 때 쓴다. */
+void mr_disp_lock(void);
+void mr_disp_unlock(void);
+
+/* 지금까지 그린(더티) 영역만 패널로 보낸다 */
+void mr_ui_flush_dirty(void);
+void mr_ui_flush_rect(int x, int y, int w, int h);
+
+/* 파일 관리자 목록 */
+int  mr_ui_file_count(void);
+void mr_ui_files_reload(const char *path);
+const char *mr_ui_file_name(int idx);
+uint32_t mr_ui_file_size(int idx);
+bool mr_ui_file_is_dir(int idx);
+bool mr_ui_file_is_lua(int idx);
+/* 파일 목록에서 지운 뒤 다시 읽기 */
+void mr_ui_files_up(void);
 
 /* 시계 문자열 */
 void mr_ui_clock_text(char *buf, size_t len);

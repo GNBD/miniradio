@@ -620,9 +620,13 @@ void mr_preset_save_current(int slot)
     uint32_t div = (mr_cfg.freq >= 30000000u) ? 1000000u : 1000u;
     uint32_t whole = mr_cfg.freq / div;
     uint32_t frac = (mr_cfg.freq % div) / (div / 100);
+    char nm[32];
 
-    snprintf(p->name, sizeof(p->name), "%s %lu.%02lu", mr_band_name(),
-             (unsigned long)whole, (unsigned long)frac);
+    snprintf(nm, sizeof(nm), "%.6s %.7lu.%02lu", mr_band_name(),
+             (unsigned long)(whole % 10000000u),
+             (unsigned long)(frac % 100u));
+    memcpy(p->name, nm, sizeof(p->name));
+    p->name[sizeof(p->name) - 1] = 0;
   }
 }
 
@@ -704,6 +708,11 @@ bool mr_radio_open(void)
 }
 
 /* ---- 칩 함수 전환 ---- */
+
+bool mr_radio_is_open(void)
+{
+  return s_open;
+}
 
 static int s_func = -1;          /* -1 모름, 0 FM, 1 AM(+SSB 패치) */
 
@@ -1130,8 +1139,9 @@ bool mr_scan_step(void)
                 uint32_t whole = s_scan_hz / div;
                 uint32_t frac = (s_scan_hz % div) / (div / 100);
 
-                snprintf(pc->name, sizeof(pc->name), "%lu.%02lu",
-                         (unsigned long)whole, (unsigned long)frac);
+                snprintf(pc->name, sizeof(pc->name), "%.8lu.%.2lu",
+                         (unsigned long)(whole % 100000000u),
+                         (unsigned long)(frac % 100u));
               }
               s_scan_saved++;
             }

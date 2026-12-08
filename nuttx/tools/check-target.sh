@@ -118,6 +118,9 @@ INC_FLAGS=(
   -I"$ROOT/apps/miniradio/src/ui"
   -I"$ROOT/apps/miniradio/src/radio"
   -I"$ROOT/apps/miniradio/src/drv"
+  -I"$ROOT/apps/miniradio/src/fs"
+  -I"$ROOT/apps/miniradio/src/addon"
+  -I"$ROOT/apps/miniradio/lua"
 )
 
 CFLAGS=(-c -std=gnu11 -Os -Wall -Wextra -Wno-unused-parameter
@@ -131,7 +134,12 @@ FILES=(
   "$ROOT/apps/miniradio/src/ui/mr_ui.c"
   "$ROOT/apps/miniradio/src/ui/mr_draw.c"
   "$ROOT/apps/miniradio/src/radio/mr_radio.c"
+  "$ROOT/apps/miniradio/src/radio/mr_control.c"
   "$ROOT/apps/miniradio/src/radio/mr_store.c"
+  "$ROOT/apps/miniradio/src/fs/mr_fs.c"
+  "$ROOT/apps/miniradio/src/fs/mr_put.c"
+  "$ROOT/apps/miniradio/src/addon/mr_lua.c"
+  "$ROOT/apps/miniradio/src/addon/mr_addon.c"
   "$ROOT/apps/miniradio/src/drv/ats_si4732.c"
   "$ROOT/apps/miniradio/src/drv/ats_ssb_patch.c"
   "$ROOT/apps/miniradio/src/drv/ats_lcd.c"

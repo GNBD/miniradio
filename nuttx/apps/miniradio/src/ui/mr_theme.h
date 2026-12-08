@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2026 GNBD
  *
- * iOS / One UI 스타일 팔레트. 성진님이 고른 기준(2026-12-05):
+ * iOS / One UI 스타일 팔레트. 프로젝트 기준(2026-12-05):
  * 그룹 배경 #F2F2F7 위의 둥근 흰 카드 + 시그니처 블루 #007AFF.
  * 다크는 iOS 다크(#000 / #1C1C1E / #0A84FF)를 따른다.
  */

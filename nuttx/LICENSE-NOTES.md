@@ -8,5 +8,14 @@
 - `apps/miniradio/src/ui/mr_fonts.c`
   — Liberation Sans 글리프를 4bpp 비트맵으로 구운 것. Liberation 글꼴은
   SIL Open Font License 1.1이며, 비트맵 임베드도 같은 조건을 따른다.
+- `apps/miniradio/lua/**`
+  — Lua 5.4.7 원본 소스(`lua/lua` 저장소 v5.4.7)에서 다음 파일만 그대로 넣었다:
+  `lapi lauxlib lbaselib lcode lcorolib lctype ldebug ldo ldump lfunc lgc llex
+  lmathlib lmem lobject lopcodes lparser lstate lstring lstrlib ltable ltablib
+  ltm lundump lutf8lib lvm lzio` 와 헤더. **수정하지 않았다.**
+  Lua is licensed under the terms of the MIT license (Copyright © 1994–2024
+  Lua.org, PUC-Rio). `lua.c`·`luac.c`·`onelua.c`·`ltests.c`·`linit.c`·
+  `liolib.c`·`loslib.c`·`loadlib.c`·`ldblib.c` 는 빌드하지 않는다
+  (애드온에 OS·파일 시스템 라이브러리를 열지 않기 위해서).
 - `nuttx/`, `nuttx-apps/`는 저장소에 포함하지 않고 빌드 스크립트가 받는다
   (Apache-2.0).

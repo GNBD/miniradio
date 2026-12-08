@@ -6,13 +6,18 @@
  */
 #include <nuttx/config.h>
 
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "mr_ui.h"
+#include "mr_draw.h"
+#include "mr_addon.h"
+#include "mr_fs.h"
 #include "mr_gfx.h"
 #include "mr_theme.h"
 #include "mr_store.h"
@@ -33,6 +38,219 @@ void mr_ui_invalidate(void)
 }
 
 static uint16_t s_fb[MR_W * MR_H];   /* 108 KB BSS: 항상 그 자리에 둔다 */
+
+/* 화면 잠금: UI 스레드와 애드온 스레드가 같은 프레임버퍼를 만진다 */
+static pthread_mutex_t s_disp_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void mr_disp_lock(void)
+{
+  pthread_mutex_lock(&s_disp_lock);
+}
+
+void mr_disp_unlock(void)
+{
+  pthread_mutex_unlock(&s_disp_lock);
+}
+
+void mr_ui_flush_dirty(void)
+{
+  int x, y, w, h;
+
+  if (mr_gfx_take_dirty(&x, &y, &w, &h))
+    {
+      ats_lcd_flush(x, y, w, h, s_fb, MR_W);
+    }
+}
+
+/* 더티 추적과 무관하게 지정한 사각형을 그대로 보낸다(토스트 덧그리기용) */
+
+void mr_ui_flush_rect(int x, int y, int w, int h)
+{
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x + w > MR_W) w = MR_W - x;
+  if (y + h > MR_H) h = MR_H - y;
+
+  if (w > 0 && h > 0)
+    {
+      ats_lcd_flush(x, y, w, h, s_fb, MR_W);
+    }
+}
+
+/* ---- 파일 관리자 목록 ---- */
+
+static struct
+{
+  char     name[MR_FILE_NAME];
+  uint32_t size;
+  bool     dir;
+  bool     lua;
+} s_files[MR_FILE_ROWS];
+
+static int s_file_count;
+
+typedef struct
+{
+  int n;
+} file_acc_t;
+
+static void file_cb(void *arg, const char *name, uint32_t size, bool is_dir)
+{
+  file_acc_t *acc = (file_acc_t *)arg;
+  size_t n = strlen(name);
+
+  if (acc->n >= MR_FILE_ROWS)
+    {
+      return;
+    }
+
+  memset(&s_files[acc->n], 0, sizeof(s_files[0]));
+  snprintf(s_files[acc->n].name, sizeof(s_files[0].name), "%s", name);
+  s_files[acc->n].size = size;
+  s_files[acc->n].dir = is_dir;
+  s_files[acc->n].lua = !is_dir && n > 4 &&
+                        strcmp(name + n - 4, ".lua") == 0;
+  acc->n++;
+}
+
+void mr_ui_files_reload(const char *path)
+{
+  file_acc_t acc;
+
+  snprintf(mr_ui.path, sizeof(mr_ui.path), "%s", path);
+  acc.n = 0;
+  mr_fs_list(path, file_cb, &acc, MR_FILE_ROWS);
+  s_file_count = acc.n;
+
+  /* 폴더 먼저, 그 다음 이름순 (삽입 정렬) */
+
+  {
+    int i;
+    int j;
+
+    for (i = 1; i < s_file_count; i++)
+      {
+        for (j = i; j > 0; j--)
+          {
+            bool swap;
+
+            if (s_files[j - 1].dir != s_files[j].dir)
+              {
+                swap = !s_files[j - 1].dir;
+              }
+            else
+              {
+                swap = strcasecmp(s_files[j - 1].name,
+                                  s_files[j].name) > 0;
+              }
+
+            if (!swap)
+              {
+                break;
+              }
+
+            {
+              char n[MR_FILE_NAME];
+              uint32_t sz = s_files[j].size;
+              bool d = s_files[j].dir;
+              bool l = s_files[j].lua;
+
+              memcpy(n, s_files[j].name, MR_FILE_NAME);
+              memcpy(s_files[j].name, s_files[j - 1].name, MR_FILE_NAME);
+              s_files[j].size = s_files[j - 1].size;
+              s_files[j].dir = s_files[j - 1].dir;
+              s_files[j].lua = s_files[j - 1].lua;
+
+              memcpy(s_files[j - 1].name, n, MR_FILE_NAME);
+              s_files[j - 1].size = sz;
+              s_files[j - 1].dir = d;
+              s_files[j - 1].lua = l;
+            }
+          }
+      }
+  }
+
+  if (mr_ui.file_sel >= s_file_count)
+    {
+      mr_ui.file_sel = s_file_count > 0 ? s_file_count - 1 : 0;
+    }
+
+  if (mr_ui.file_sel < 0)
+    {
+      mr_ui.file_sel = 0;
+    }
+
+  mr_ui.file_top = 0;
+  s_need_draw = true;
+}
+
+int mr_ui_file_count(void)
+{
+  return s_file_count;
+}
+
+const char *mr_ui_file_name(int idx)
+{
+  if (idx < 0 || idx >= s_file_count)
+    {
+      return "";
+    }
+
+  return s_files[idx].name;
+}
+
+uint32_t mr_ui_file_size(int idx)
+{
+  if (idx < 0 || idx >= s_file_count)
+    {
+      return 0;
+    }
+
+  return s_files[idx].size;
+}
+
+bool mr_ui_file_is_dir(int idx)
+{
+  if (idx < 0 || idx >= s_file_count)
+    {
+      return false;
+    }
+
+  return s_files[idx].dir;
+}
+
+bool mr_ui_file_is_lua(int idx)
+{
+  if (idx < 0 || idx >= s_file_count)
+    {
+      return false;
+    }
+
+  return s_files[idx].lua;
+}
+
+void mr_ui_files_up(void)
+{
+  char up[80];
+  char *slash;
+
+  snprintf(up, sizeof(up), "%s", mr_ui.path);
+  slash = strrchr(up, '/');
+
+  if (slash == NULL || slash == up)
+    {
+      return;
+    }
+
+  *slash = 0;
+
+  if (strlen(up) < strlen(MR_FS_ADDONS))
+    {
+      snprintf(up, sizeof(up), "%s", MR_FS_ADDONS);
+    }
+
+  mr_ui_files_reload(up);
+}
 
 /* ---- 메뉴 정의 ---- */
 
@@ -82,16 +300,20 @@ static const mr_row_t g_rows[MR_MENU_PAGES][MR_MENU_ROWS] =
     { "Screen off", RK_ACT, 3 },
   },
   {
-    { "RDS",        RK_ACT, 0 },
-    { "Stereo",     RK_ACT, 1 },
-    { "Battery",    RK_ACT, 2 },
-    { "Save preset", RK_ACT, 3 },
-    { "About",      RK_ACT, 4 },
-    { "Power off",  RK_ACT, 5 },
+    { "RDS",             RK_ACT, 0 },
+    { "Stereo",          RK_ACT, 1 },
+    { "Battery",         RK_ACT, 2 },
+    { "Save preset",     RK_ACT, 3 },
+    { "Add-ons",         RK_ACT, 4 },
+    { "Files",           RK_ACT, 5 },
+    { "Unknown sources", RK_ACT, 6 },
+    { "Root",            RK_ACT, 7 },
+    { "About",           RK_ACT, 8 },
+    { "Power off",       RK_ACT, 9 },
   },
 };
 
-static const uint8_t g_page_rows[MR_MENU_PAGES] = { 4, 5, 6, 4, 6 };
+static const uint8_t g_page_rows[MR_MENU_PAGES] = { 4, 5, 6, 4, 10 };
 
 /* ---- 유틸 ---- */
 
@@ -329,6 +551,19 @@ void mr_ui_row_value(uint8_t page, uint8_t row, char *buf, size_t len)
               return;
 
             case 4:
+            case 5:
+              snprintf(buf, len, ">");
+              return;
+
+            case 6:
+              snprintf(buf, len, "%s", mr_cfg.unknown_sources ? "On" : "Off");
+              return;
+
+            case 7:
+              snprintf(buf, len, "%s", mr_cfg.root_enabled ? "On" : "Off");
+              return;
+
+            case 8:
               snprintf(buf, len, ">");
               return;
 
@@ -386,6 +621,12 @@ static void ui_back(void)
   switch (mr_ui.view)
     {
       case VIEW_LIST:
+        mr_ui.view = VIEW_MENU;
+        break;
+
+      case VIEW_ADDONS:
+      case VIEW_FILES:
+      case VIEW_CONFIRM:
         mr_ui.view = VIEW_MENU;
         break;
 
@@ -491,10 +732,34 @@ static void ui_action(uint8_t page, uint8_t id)
               }
             else if (id == 4)
               {
+                mr_addon_scan();
+                mr_ui.addon_sel = 0;
+                mr_ui.addon_top = 0;
+                mr_ui.view = VIEW_ADDONS;
+              }
+            else if (id == 5)
+              {
+                mr_ui_files_reload(MR_FS_ADDONS);
+                mr_ui.view = VIEW_FILES;
+              }
+            else if (id == 6)
+              {
+                mr_cfg.unknown_sources = !mr_cfg.unknown_sources;
+                mr_ui_toast("Unknown sources %s",
+                            mr_cfg.unknown_sources ? "ON" : "OFF");
+              }
+            else if (id == 7)
+              {
+                mr_cfg.root_enabled = !mr_cfg.root_enabled;
+                mr_ui_toast("Root %s",
+                            mr_cfg.root_enabled ? "ON" : "OFF");
+              }
+            else if (id == 8)
+              {
                 mr_ui.prev_view = VIEW_MENU;
                 mr_ui.view = VIEW_ABOUT;
               }
-            else if (id == 5)
+            else if (id == 9)
               {
                 mr_ui_toast("POWER OFF");
               }
@@ -564,6 +829,7 @@ void mr_ui_init(void)
   mr_ui.view = VIEW_MAIN;
   mr_ui.focus = FOCUS_NONE;
   mr_ui.batt_pct = 100;
+  snprintf(mr_ui.path, sizeof(mr_ui.path), "%s", MR_FS_ADDONS);
 
   mr_gfx_init(s_fb);
 }
@@ -574,6 +840,12 @@ void mr_ui_encoder(int32_t delta)
 {
   if (delta == 0)
     {
+      return;
+    }
+
+  if (mr_ui.view == VIEW_ADDON)
+    {
+      mr_addon_app_input(delta > 0 ? MR_IN_RIGHT : MR_IN_LEFT);
       return;
     }
 
@@ -686,6 +958,76 @@ void mr_ui_encoder(int32_t delta)
         }
         break;
 
+      case VIEW_ADDONS:
+        {
+          int n = mr_addon_count();
+
+          if (n < 1)
+            {
+              break;
+            }
+
+          mr_ui.addon_sel += (delta > 0 ? 1 : -1);
+
+          if (mr_ui.addon_sel < 0)
+            {
+              mr_ui.addon_sel = (int16_t)(n - 1);
+            }
+
+          if (mr_ui.addon_sel >= n)
+            {
+              mr_ui.addon_sel = 0;
+            }
+
+          if (mr_ui.addon_sel < mr_ui.addon_top)
+            {
+              mr_ui.addon_top = mr_ui.addon_sel;
+            }
+          else if (mr_ui.addon_sel >= mr_ui.addon_top + MR_LIST_ROWS)
+            {
+              mr_ui.addon_top =
+                (int16_t)(mr_ui.addon_sel - MR_LIST_ROWS + 1);
+            }
+        }
+        break;
+
+      case VIEW_FILES:
+        {
+          int has_up = strcmp(mr_ui.path, MR_FS_ADDONS) != 0;
+          int n = mr_ui_file_count() + (has_up ? 1 : 0);
+
+          if (n < 1)
+            {
+              break;
+            }
+
+          mr_ui.file_sel += (delta > 0 ? 1 : -1);
+
+          if (mr_ui.file_sel < 0)
+            {
+              mr_ui.file_sel = (int16_t)(n - 1);
+            }
+
+          if (mr_ui.file_sel >= n)
+            {
+              mr_ui.file_sel = 0;
+            }
+
+          if (mr_ui.file_sel < mr_ui.file_top)
+            {
+              mr_ui.file_top = mr_ui.file_sel;
+            }
+          else if (mr_ui.file_sel >= mr_ui.file_top + MR_LIST_ROWS)
+            {
+              mr_ui.file_top = (int16_t)(mr_ui.file_sel - MR_LIST_ROWS + 1);
+            }
+        }
+        break;
+
+      case VIEW_CONFIRM:
+        mr_ui.cf_sel = (uint8_t)(mr_ui.cf_sel == 0 ? 1 : 0);
+        break;
+
       case VIEW_ABOUT:
       case VIEW_SCAN:
         break;
@@ -700,8 +1042,58 @@ void mr_ui_encoder(int32_t delta)
     }
 }
 
+static void ui_run_lua(const char *path, const char *file)
+{
+  char name[MR_ADDON_NAME];
+  int idx = mr_addon_find(file);
+
+  if (idx >= 0)
+    {
+      if (mr_addon_launch(idx))
+        {
+          mr_ui.view = VIEW_ADDON;
+          mr_gfx_dirty_all();
+        }
+
+      return;
+    }
+
+  if (!mr_cfg.unknown_sources && !mr_fs_is_trusted(path))
+    {
+      mr_ui_toast("Unknown sources is off");
+      return;
+    }
+
+  snprintf(name, sizeof(name), "%s", file);
+
+  {
+    char *dot = strrchr(name, '.');
+
+    if (dot != NULL)
+      {
+        *dot = 0;
+      }
+  }
+
+  if (mr_lua_app_start(path, name, mr_cfg.root_enabled))
+    {
+      mr_ui.view = VIEW_ADDON;
+      mr_gfx_dirty_all();
+    }
+  else
+    {
+      mr_ui_toast("cannot start %s", name);
+    }
+}
+
 void mr_ui_click(void)
 {
+  if (mr_ui.view == VIEW_ADDON)
+    {
+      mr_addon_app_input(MR_IN_CLICK);
+      return;
+    }
+
   s_need_draw = true;
   switch (mr_ui.view)
     {
@@ -725,6 +1117,80 @@ void mr_ui_click(void)
         ui_click_list();
         break;
 
+      case VIEW_ADDONS:
+        if (mr_addon_launch(mr_ui.addon_sel))
+          {
+            mr_ui.view = VIEW_ADDON;
+            mr_gfx_dirty_all();
+          }
+        else
+          {
+            mr_addon_scan();       /* 서비스 토글 결과 반영 */
+          }
+
+        break;
+
+      case VIEW_FILES:
+        {
+          int has_up = strcmp(mr_ui.path, MR_FS_ADDONS) != 0;
+          int idx = mr_ui.file_sel - (has_up ? 1 : 0);
+
+          if (has_up && mr_ui.file_sel == 0)
+            {
+              mr_ui_files_up();
+            }
+          else if (idx >= 0 && idx < mr_ui_file_count())
+            {
+              char path[MR_FS_PATH_MAX + MR_FILE_NAME];
+
+              snprintf(path, sizeof(path), "%s/%s", mr_ui.path,
+                       mr_ui_file_name(idx));
+
+              if (mr_ui_file_is_dir(idx))
+                {
+                  mr_ui_files_reload(path);
+                }
+              else if (mr_ui_file_is_lua(idx))
+                {
+                  ui_run_lua(path, mr_ui_file_name(idx));
+                }
+              else
+                {
+                  snprintf(mr_ui.cf_title, sizeof(mr_ui.cf_title), "%s",
+                           mr_ui_file_name(idx));
+                  snprintf(mr_ui.cf_msg, sizeof(mr_ui.cf_msg),
+                           "Delete this file?");
+                  mr_ui.cf_kind = 1;
+                  mr_ui.cf_sel = 0;
+                  mr_ui.view = VIEW_CONFIRM;
+                }
+            }
+        }
+        break;
+
+      case VIEW_CONFIRM:
+        if (mr_ui.cf_sel == 0 && mr_ui.cf_kind == 1)
+          {
+            char path[MR_FS_PATH_MAX + MR_FILE_NAME];
+
+            snprintf(path, sizeof(path), "%s/%s", mr_ui.path,
+                     mr_ui.cf_title);
+
+            if (mr_fs_remove(path) == 0)
+              {
+                mr_ui_toast("deleted");
+              }
+            else
+              {
+                mr_ui_toast("delete failed");
+              }
+
+            mr_ui_files_reload(mr_ui.path);
+          }
+
+        mr_ui.view = VIEW_FILES;
+        break;
+
       case VIEW_SCAN:
         mr_ui.view = VIEW_MAIN;
         mr_ui_toast("SCAN: %d", mr_scan_found());
@@ -742,6 +1208,13 @@ void mr_ui_click(void)
 
 void mr_ui_longpress(void)
 {
+  if (mr_ui.view == VIEW_ADDON)
+    {
+      mr_addon_app_input(MR_IN_LONG);
+      mr_addon_app_request_exit();
+      return;
+    }
+
   s_need_draw = true;
   switch (mr_ui.view)
     {
@@ -764,6 +1237,26 @@ void mr_ui_longpress(void)
 
       case VIEW_LIST:
         mr_ui.view = VIEW_MENU;
+        break;
+
+      case VIEW_ADDONS:
+        mr_ui.view = VIEW_MENU;
+        break;
+
+      case VIEW_FILES:
+        if (strcmp(mr_ui.path, MR_FS_ADDONS) != 0)
+          {
+            mr_ui_files_up();
+          }
+        else
+          {
+            mr_ui.view = VIEW_MENU;
+          }
+
+        break;
+
+      case VIEW_CONFIRM:
+        mr_ui.view = VIEW_FILES;
         break;
 
       case VIEW_SCAN:
@@ -867,6 +1360,42 @@ void mr_ui_tick(uint32_t now_ms)
   ui_poll_environment(now_ms);
   mr_store_flush_due(now_ms);
 
+  mr_addon_tick(now_ms);
+
+  /* 애드온이 끝났으면 목록으로 돌아간다 */
+
+  if (mr_ui.view == VIEW_ADDON && !mr_addon_app_active())
+    {
+      mr_ui.view = VIEW_ADDONS;
+      mr_addon_scan();
+      mr_gfx_dirty_all();
+      s_need_draw = true;
+      mr_ui_toast("addon closed");
+    }
+
+  /* 애드온이 화면을 점유하는 동안에는 토스트만 덧그린다 */
+
+  if (mr_ui.view == VIEW_ADDON)
+    {
+
+      if (mr_ui.toast[0] != 0 &&
+          (int32_t)(mr_ui.now - mr_ui.toast_until) <= 0)
+        {
+          mr_disp_lock();
+          mr_draw_toast_overlay();
+          {
+            int dx, dy, dw, dh;
+
+            mr_gfx_take_dirty(&dx, &dy, &dw, &dh);
+          }
+
+          mr_ui_flush_rect(0, 110, MR_W, 46);
+          mr_disp_unlock();
+        }
+
+      return;
+    }
+
   if (mr_ui.view == VIEW_SCAN)
     {
       static uint32_t last;
@@ -948,17 +1477,27 @@ void mr_ui_flush_all(void)
   extern void ats_lcd_flush(int x, int y, int w, int h,
                             const uint16_t *px, int stride);
 
+  mr_disp_lock();
   ats_lcd_flush(0, 0, MR_W, MR_H, s_fb, MR_W);
+  mr_disp_unlock();
 }
 
 void mr_ui_render(void)
 {
   int x, y, w, h;
 
+  if (mr_ui.view == VIEW_ADDON)
+    {
+      return;
+    }
+
+  mr_disp_lock();
   mr_draw_all();
 
   if (mr_gfx_take_dirty(&x, &y, &w, &h))
     {
       ats_lcd_flush(x, y, w, h, s_fb, MR_W);
     }
+
+  mr_disp_unlock();
 }

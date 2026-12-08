@@ -25,6 +25,7 @@
 #include <nuttx/timers/pwm.h>
 
 #include <arch/board/ats_mini_pins.h>
+#include <arch/board/ats_mini_board.h>
 #include <arch/board/board.h>
 
 #include "esp_gpio.h"
@@ -36,6 +37,7 @@
 #include "ats_mini.h"
 
 struct pwm_lowerhalf_s *g_ats_bl_pwm;
+struct i2c_master_s *g_ats_i2c;
 
 /****************************************************************************
  * Name: ats_mini_lcd_pins_init
@@ -81,6 +83,10 @@ static void ats_mini_power_pins_init(void)
   esp_configgpio(ATS_PIN_AMP_EN, OUTPUT);
   esp_configgpio(ATS_PIN_AUDIO_MUTE, OUTPUT);
 
+  /* 엔코더 버튼: 입력 + 내부 풀업(PCNT는 A/B만 설정한다) */
+
+  esp_configgpio(ATS_PIN_ENC_SW, INPUT_PULLUP);
+
   esp_gpiowrite(ATS_PIN_RADIO_EN, 0);
   esp_gpiowrite(ATS_PIN_AMP_EN, 0);
   esp_gpiowrite(ATS_PIN_AUDIO_MUTE, 0);
@@ -106,6 +112,8 @@ static int ats_mini_i2c_init(void)
       syslog(LOG_ERR, "ats-mini: I2C0 init failed\n");
       return -ENODEV;
     }
+
+  g_ats_i2c = i2c;
 
   ret = i2c_register(i2c, 0);
   if (ret < 0)
@@ -133,6 +141,16 @@ static int ats_mini_pwm_init(void)
     }
 
   g_ats_bl_pwm = pwm;
+
+  /* LEDC 타이머·채널 설정과 GPIO38 매핑은 setup에서 일어난다. pwm_register도
+   * setup을 부르지만, 여기서 한 번 명시적으로 성공을 확인해 둔다. */
+
+  if (pwm->ops == NULL || pwm->ops->setup == NULL ||
+      pwm->ops->setup(pwm) < 0)
+    {
+      syslog(LOG_WARNING, "ats-mini: LEDC setup failed, GPIO blink only\n");
+      g_ats_bl_pwm = NULL;
+    }
 
   ret = pwm_register("/dev/pwm0", pwm);
   if (ret < 0)
@@ -187,6 +205,13 @@ int ats_mini_bringup(void)
     {
       /* 저장 공간이 없어도 라디오는 동작한다 */
       syslog(LOG_WARNING, "ats-mini: settings flash unavailable\n");
+    }
+
+  ret = ats_mini_fs_init();
+  if (ret < 0)
+    {
+      /* /flash(SMARTFS)가 없으면 애드온·파일 관리자만 꺼진다 */
+      syslog(LOG_WARNING, "ats-mini: /flash partition unavailable\n");
     }
 
   return OK;

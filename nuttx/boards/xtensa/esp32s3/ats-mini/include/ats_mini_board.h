@@ -35,6 +35,22 @@ uint8_t ats_mini_enc_pins(void);
 int  ats_mini_nv_read(void *buf, size_t len);
 int  ats_mini_nv_write(const void *buf, size_t len);
 
+/* /flash 파일시스템이 쓰는 1 MiB 플래시 파티션 (/dev/smart0 로 등록) */
+int  ats_mini_fs_init(void);
+
+/* Lua 애드온의 Root 전용 GPIO·I²C 접근. 보드가 핀 가드를 갖지 않고,
+ * 허용 여부는 애플리케이션(mr_lua.c)이 판단한다. 반환값 <0 은 errno. */
+#define ATS_GPIO_IN       0
+#define ATS_GPIO_OUT      1
+#define ATS_GPIO_PULLUP   2
+
+int  ats_mini_gpio_config(int pin, int mode);
+int  ats_mini_gpio_read_pin(int pin);
+int  ats_mini_gpio_write_pin(int pin, int value);
+
+int  ats_mini_i2c_xfer(uint8_t addr, const void *wr, size_t wrlen,
+                       void *rd, size_t rdlen);
+
 #ifdef __cplusplus
 }
 #endif

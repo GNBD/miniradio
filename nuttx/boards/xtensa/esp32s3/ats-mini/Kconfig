@@ -18,4 +18,16 @@ config ATS_MINI_CFG_SIZE
 	hex "Settings flash size"
 	default 0x2000
 
+config ATS_MINI_FLASH_OFFSET
+	hex "Flash filesystem offset"
+	default 0x800000
+	---help---
+		Flash offset of the 1 MiB partition that holds /flash (SMARTFS).
+		It must not overlap the settings block at ATS_MINI_CFG_OFFSET or
+		the NuttX image low in flash.
+
+config ATS_MINI_FLASH_SIZE
+	hex "Flash filesystem size"
+	default 0x100000
+
 endif # ARCH_BOARD_ATS_MINI

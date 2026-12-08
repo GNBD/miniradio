@@ -6,9 +6,9 @@
 #
 #   ./tools/sim/build.sh
 #
-# 같은 UI/그래픽/라디오 모델 소스를 PC에서 돌려 320x170 화면을 PPM으로
-# 떠 두고, Pillow가 있으면 docs/screenshots/*.png 로 변환한다.
-# 호스트 C 컴파일러(gcc 또는 clang)가 필요하다.
+# 같은 UI/그래픽/라디오 모델/Lua 엔진 소스를 PC에서 돌려 320x170 화면을
+# PPM으로 떠 두고, Pillow가 있으면 docs/screenshots/*.png 로 변환한다.
+# 호스트 C 컴파일러(gcc 또는 clang)와 pthread가 필요하다.
 
 set -euo pipefail
 
@@ -24,8 +24,15 @@ INC=(
   -I"$ROOT/apps/miniradio/src/ui"
   -I"$ROOT/apps/miniradio/src/radio"
   -I"$ROOT/apps/miniradio/src/drv"
+  -I"$ROOT/apps/miniradio/src/fs"
+  -I"$ROOT/apps/miniradio/src/addon"
+  -I"$ROOT/apps/miniradio/lua"
   -I"$ROOT/boards/xtensa/esp32s3/ats-mini/include"
 )
+
+LUA_SRCS="lapi lauxlib lbaselib lcode lcorolib lctype ldebug ldo ldump lfunc
+          lgc llex lmathlib lmem lobject lopcodes lparser lstate lstring
+          lstrlib ltable ltablib ltm lundump lutf8lib lvm lzio"
 
 SRC=(
   "$ROOT/apps/miniradio/src/ui/mr_gfx.c"
@@ -34,16 +41,26 @@ SRC=(
   "$ROOT/apps/miniradio/src/ui/mr_ui.c"
   "$ROOT/apps/miniradio/src/ui/mr_draw.c"
   "$ROOT/apps/miniradio/src/radio/mr_radio.c"
+  "$ROOT/apps/miniradio/src/radio/mr_control.c"
   "$ROOT/apps/miniradio/src/radio/mr_store.c"
+  "$ROOT/apps/miniradio/src/fs/mr_fs.c"
+  "$ROOT/apps/miniradio/src/fs/mr_put.c"
+  "$ROOT/apps/miniradio/src/addon/mr_lua.c"
+  "$ROOT/apps/miniradio/src/addon/mr_addon.c"
   "$HERE/sim_main.c"
 )
 
-"$CC" -std=gnu11 -D_GNU_SOURCE -O2 -Wall -Wextra -Wno-unused-parameter \
-      "${INC[@]}" -o "$OUT" "${SRC[@]}" -lm
+for f in $LUA_SRCS; do
+  SRC+=("$ROOT/apps/miniradio/lua/$f.c")
+done
+
+"$CC" -std=gnu11 -D_GNU_SOURCE -DMR_SIM -O1 -g -Wall -Wextra \
+      -Wno-unused-parameter -Wno-sign-compare \
+      "${INC[@]}" -o "$OUT" "${SRC[@]}" -lm -lpthread
 
 echo "built: $OUT"
 cd "$HERE"
-rm -f ./*.ppm
+rm -rf ./flash ./*.ppm
 "$OUT"
 
 if python3 -c "import PIL" 2>/dev/null; then

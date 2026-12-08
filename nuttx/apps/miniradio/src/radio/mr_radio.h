@@ -84,6 +84,8 @@ typedef struct
   uint8_t  theme;                       /* 0 = Light, 1 = Dark */
   uint8_t  hour24;                      /* 1 = 24시간제 */
   uint8_t  squelch;                     /* 1 = 스켈치 */
+  uint8_t  unknown_sources;             /* 1 = 서드파티 .lua 애드온 허용 */
+  uint8_t  root_enabled;                /* 1 = 로우레벨(GPIO/I²C/SI) API 허용 */
   int16_t  batt_cal;                    /* 배터리 전압 보정 mV */
   mr_preset_t preset[MR_PRESET_SLOTS];
 } mr_settings_t;
@@ -134,6 +136,7 @@ int  mr_preset_first_empty(void);
 
 /* ---- 하드웨어 ---- */
 
+bool mr_radio_is_open(void);
 bool mr_radio_open(void);
 void mr_radio_close(void);
 void mr_radio_apply_all(void);

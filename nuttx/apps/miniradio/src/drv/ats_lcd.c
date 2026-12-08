@@ -105,6 +105,16 @@ static void build_tables(void)
 static inline void wr_low(void)  { gpio_clr(M_WR); }
 static inline void wr_high(void) { gpio_set(M_WR); }
 
+/* ST7789 쓰기 펄스 최소 폭(약 15 ns)을 지키도록 WR low 사이에 nop을 둔다.
+ * 240 MHz에서 GPIO 레지스터 쓰기 두 번만으로는 펄스가 너무 짧아질 수 있다. */
+
+static inline void wr_pulse(void)
+{
+  wr_low();
+  __asm__ volatile("nop; nop;");
+  wr_high();
+}
+
 static void bus_write(uint8_t v)
 {
   /* clear 먼저, set 다음: 중간 상태에서 데이터가 바뀌어도 WR가 낮으므로 무해 */
@@ -112,8 +122,7 @@ static void bus_write(uint8_t v)
   gpio1_clr(g_d1c[v]);
   gpio_set(g_ds[v]);
   gpio1_set(g_d1s[v]);
-  wr_low();
-  wr_high();
+  wr_pulse();
 }
 
 static void lcd_cmd(uint8_t c)

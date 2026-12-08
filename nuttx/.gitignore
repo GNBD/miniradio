@@ -12,6 +12,7 @@ build/
 # 시뮬레이터
 tools/sim/sim
 tools/sim/*.ppm
+tools/sim/flash/
 
 # 편집기
 *~

@@ -12,6 +12,8 @@
 
 #include "mr_ui.h"
 #include "mr_draw.h"
+#include "mr_addon.h"
+#include "mr_fs.h"
 #include "mr_gfx.h"
 #include "mr_theme.h"
 #include "mr_radio.h"
@@ -815,7 +817,248 @@ static void draw_sleep(void)
   mr_text_c(MR_W / 2, 74, &mr_font_digit, clock, 0x2104);
 }
 
+
+/* ---- 애드온 목록 ---- */
+
+static void fmt_size(char *buf, size_t len, uint32_t bytes)
+{
+  if (bytes >= 1024)
+    {
+      snprintf(buf, len, "%lu.%luK", (unsigned long)(bytes / 1024),
+               (unsigned long)((bytes % 1024) * 10 / 1024));
+    }
+  else
+    {
+      snprintf(buf, len, "%luB", (unsigned long)bytes);
+    }
+}
+
+static void draw_addons(void)
+{
+  int n = mr_addon_count();
+  int i;
+  char right[24];
+
+  mr_fill(0, 0, MR_W, MR_H, T->bg);
+  mr_text(12, 10, &mr_font_title, "Add-ons", T->text);
+
+  snprintf(right, sizeof(right), "%d", n);
+  mr_text_r(308, 15, &mr_font_tiny, right, T->text2);
+
+  if (n == 0)
+    {
+      mr_text_c(MR_W / 2, 72, &mr_font_body,
+                "No add-ons in /flash/addons", T->text2);
+      mr_text_c(MR_W / 2, 92, &mr_font_tiny,
+                "copy *.lua there via the file manager", T->text3);
+    }
+
+  for (i = 0; i < MR_LIST_ROWS; i++)
+    {
+      int idx = mr_ui.addon_top + i;
+      const mr_addon_t *a;
+      int ry = 40 + i * (26 + 3);
+      bool sel;
+
+      if (idx >= n)
+        {
+          break;
+        }
+
+      a = mr_addon_at(idx);
+      sel = (idx == mr_ui.addon_sel);
+
+      if (a == NULL)
+        {
+          continue;
+        }
+
+      if (sel)
+        {
+          mr_fill_round(8, ry, 296, 26, 10, T->accent);
+        }
+      else
+        {
+          mr_fill_round(8, ry, 296, 26, 10, T->card);
+        }
+
+      text_ellipsis(22, vcenter(ry, 26, &mr_font_body), 180,
+                    &mr_font_body, a->name,
+                    sel ? T->on_accent : T->text);
+
+      if (a->type == MR_ADDON_BACKGROUND)
+        {
+          snprintf(right, sizeof(right), "%s", a->enabled ? "BG ON" : "BG OFF");
+        }
+      else
+        {
+          snprintf(right, sizeof(right), "APP");
+        }
+
+      mr_text_r(292, vcenter(ry, 26, &mr_font_label), &mr_font_label, right,
+                sel ? T->on_accent :
+                (a->type == MR_ADDON_BACKGROUND && a->enabled ?
+                 T->green : T->text2));
+
+      if (!a->trusted)
+        {
+          mr_text_r(292 - mr_text_w(&mr_font_label, right) - 8,
+                    vcenter(ry, 26, &mr_font_label), &mr_font_label, "!",
+                    sel ? T->on_accent : T->orange);
+        }
+    }
+
+  if (!mr_cfg.unknown_sources)
+    {
+      mr_text(12, 157, &mr_font_tiny, "unknown sources off", T->orange);
+    }
+  else
+    {
+      mr_text(12, 157, &mr_font_tiny, "hold: back", T->text3);
+    }
+}
+
+/* ---- 파일 관리자 ---- */
+
+static void draw_files(void)
+{
+  int has_up = strcmp(mr_ui.path, MR_FS_ADDONS) != 0;
+  int n = mr_ui_file_count();
+  int i;
+  char right[24];
+  char foot[48];
+
+  mr_fill(0, 0, MR_W, MR_H, T->bg);
+  mr_text(12, 10, &mr_font_title, "Files", T->text);
+
+  {
+    int pw = mr_text_w(&mr_font_tiny, mr_ui.path);
+
+    if (pw > 190)
+      {
+        text_ellipsis(308 - 190, 15, 190, &mr_font_tiny, mr_ui.path, T->text3);
+      }
+    else
+      {
+        mr_text(308 - pw, 15, &mr_font_tiny, mr_ui.path, T->text3);
+      }
+  }
+
+  for (i = 0; i < MR_LIST_ROWS; i++)
+    {
+      int row = mr_ui.file_top + i;
+      int ry = 40 + i * (26 + 3);
+      bool sel;
+      const char *name;
+      bool is_dir;
+
+      if (row >= n + (has_up ? 1 : 0))
+        {
+          break;
+        }
+
+      sel = (row == mr_ui.file_sel);
+
+      if (sel)
+        {
+          mr_fill_round(8, ry, 296, 26, 10, T->accent);
+        }
+      else
+        {
+          mr_fill_round(8, ry, 296, 26, 10, T->card);
+        }
+
+      if (has_up && row == 0)
+        {
+          name = "..";
+          is_dir = true;
+          right[0] = 0;
+        }
+      else
+        {
+          int idx = row - (has_up ? 1 : 0);
+
+          name = mr_ui_file_name(idx);
+          is_dir = mr_ui_file_is_dir(idx);
+
+          if (is_dir)
+            {
+              snprintf(right, sizeof(right), "dir");
+            }
+          else
+            {
+              fmt_size(right, sizeof(right), mr_ui_file_size(idx));
+            }
+        }
+
+      text_ellipsis(22, vcenter(ry, 26, &mr_font_body), 210,
+                    &mr_font_body, name,
+                    sel ? T->on_accent : T->text);
+
+      if (right[0] != 0)
+        {
+          mr_text_r(292, vcenter(ry, 26, &mr_font_small), &mr_font_small,
+                    right, sel ? T->on_accent : T->text2);
+        }
+    }
+
+  if (n == 0 && !has_up)
+    {
+      mr_text_c(MR_W / 2, 80, &mr_font_body, "empty", T->text3);
+    }
+
+  snprintf(foot, sizeof(foot), "%d item%s   hold: up",
+           n, n == 1 ? "" : "s");
+  mr_text(12, 157, &mr_font_tiny, foot, T->text3);
+}
+
+/* ---- 확인 시트 ---- */
+
+static void draw_confirm(void)
+{
+  int w = 268;
+  int x = (MR_W - w) / 2;
+  int y = 34;
+  int h = 100;
+  int by = y + h - 36;
+
+  mr_fill_a(0, 0, MR_W, MR_H, 0x0000, 0x66);
+
+  card(x, y, w, h, 12);
+
+  text_ellipsis(x + 16, y + 12, w - 32, &mr_font_bodyb, mr_ui.cf_title,
+                T->text);
+  mr_text_c(MR_W / 2, y + 36, &mr_font_small, mr_ui.cf_msg, T->text2);
+
+  {
+    int bw = (w - 48) / 2;
+    int bx = x + 16;
+    int i;
+
+    for (i = 0; i < 2; i++)
+      {
+        const char *label = (i == 0) ? "Delete" : "Cancel";
+        bool sel = (mr_ui.cf_sel == (uint8_t)i);
+        uint16_t fill = sel ? (i == 0 ? T->red : T->accent) : T->chip;
+        uint16_t fg = sel ? T->on_accent : T->text;
+
+        mr_fill_round(bx, by, bw, 26, 9, fill);
+        mr_text_c(bx + bw / 2, by + 6, &mr_font_bodyb, label, fg);
+        bx += bw + 16;
+      }
+  }
+}
+
+/* ---- 애드온 위 토스트 ---- */
+
+void mr_draw_toast_overlay(void)
+{
+  T = mr_theme(mr_cfg.theme);
+  draw_toast();
+}
+
 /* ---- 공개 ---- */
+
 
 void mr_draw_all(void)
 {
@@ -847,6 +1090,22 @@ void mr_draw_all(void)
 
       case VIEW_SLEEP:
         draw_sleep();
+        break;
+
+      case VIEW_ADDONS:
+        draw_addons();
+        break;
+
+      case VIEW_FILES:
+        draw_files();
+        break;
+
+      case VIEW_CONFIRM:
+        draw_files();
+        draw_confirm();
+        break;
+
+      case VIEW_ADDON:
         break;
 
       default:

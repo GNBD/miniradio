@@ -4,8 +4,8 @@
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `nuttx.bin` (389,800 바이트) |
-| SHA-256 | `b0c676300178c3bf9d748bb5a1a10517cf27aae441f19f3fc299f068c3fe4982` |
+| 파일 | `nuttx.bin` (674,632 바이트) |
+| SHA-256 | `6dc14ecec56f6897d74a0b980f4d11241b82204d36e950ec0214ddb5bb7287ff` |
 | 대상 | ESP32-S3 N16R8 (ATS-Mini), 16 MB QIO |
 | 부팅 | 플래시 `0x0` 직부팅 (ESP-IDF 부트로더 없음) |
 | 커널 | Apache NuttX master (2026-12-08 시점) |
@@ -15,17 +15,18 @@
 링커 메모리 사용:
 
 ```
-ROM             389,804 B / 16,777,184 B  (2.3%)
-iram0_0_seg      71,424 B / 311,296 B     (22.9%)
-irom0_0_seg     245,435 B / 16,777,184 B  (1.5%)
-dram0_0_seg     192,872 B / 294,912 B     (65.4%)
-drom0_0_seg     389,768 B / 16,777,184 B  (2.3%)
+ROM             674,636 B / 16,777,184 B  (4.0%)
+irom0_0_seg     512,892 B / 16,777,184 B  (3.1%)
+dram0_0_seg     198,008 B / 294,912 B     (67.1%)
+drom0_0_seg     674,600 B / 16,777,184 B  (4.0%)
 ```
 
 포함 확인된 심볼(발췌): `miniradio_main`, `mr_ui_tick`, `mr_draw_all`,
-`ats_lcd_flush`, `ats_input_poll`, `ats_si_rds_status`, `ats_mini_backlight`,
-`esp32s3_i2cbus_initialize`, `esp_adc_initialize`, `esp_ledc_init`,
-`esp_qeinitialize`(엔코더), `esp32s3_spiflash_alloc_mtdpart`(설정 저장).
+`mr_lua_app_start`, `mr_addon_launch`, `lua_newstate`, `setjmp`/`longjmp`,
+`smart_initialize`(/flash), `mr_fs_mount`, `ats_lcd_flush`, `ats_input_poll`,
+`ats_si_rds_status`, `ats_mini_backlight`, `esp32s3_i2cbus_initialize`,
+`esp_adc_initialize`, `esp_ledc_init`, `esp_qeinitialize`(엔코더),
+`esp32s3_spiflash_alloc_mtdpart`(설정 저장·/flash).
 
 ## 굽는 법
 
@@ -35,7 +36,7 @@ drom0_0_seg     389,768 B / 16,777,184 B  (2.3%)
 ```bash
 python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 read_flash 0 0x1000000 backup-16mb.bin
 python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash \
-        --flash_mode qio --flash_freq 80m --flash_size 16MB 0x0 nuttx.bin
+        --flash_mode dio --flash_freq 40m --flash_size 16MB 0x0 nuttx.bin
 ```
 
 ## 이 이미지를 만든 방법

@@ -46,8 +46,9 @@ if [ "$answer" != "yes" ]; then
   exit 1
 fi
 
+# defconfig(ESP32S3_FLASH_MODE_DIO / FLASH_FREQ_40M)와 같은 값으로 굽는다.
 python3 -m esptool --chip esp32s3 -p "$PORT" -b "$BAUD" \
-  write_flash --flash_mode qio --flash_freq 80m --flash_size 16MB \
+  write_flash --flash_mode dio --flash_freq 40m --flash_size 16MB \
   0x0 "$BIN"
 
 echo "완료. 부팅 로그는 같은 포트의 115200 baud 시리얼에서 볼 수 있습니다."

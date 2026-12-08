@@ -9,12 +9,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ats_lcd.h"
 #include "ats_si4732.h"
 #include "ats_mini_board.h"
 #include "mr_draw.h"
 #include "mr_gfx.h"
+#include "mr_addon.h"
+#include "mr_fs.h"
+#include "mr_lua.h"
 #include "mr_radio.h"
 #include "mr_store.h"
 #include "mr_ui.h"
@@ -40,6 +44,7 @@ void ats_lcd_fill(uint16_t color)
 
 void ats_lcd_flush(int x, int y, int w, int h, const uint16_t *px, int stride)
 {
+  (void)stride;
   int row, col;
 
   for (row = 0; row < h; row++)
@@ -59,6 +64,8 @@ void ats_lcd_flush(int x, int y, int w, int h, const uint16_t *px, int stride)
 
 static void dump_ppm(const char *path)
 {
+
+
   FILE *f = fopen(path, "wb");
 
   if (!f)
@@ -108,6 +115,14 @@ int ats_mini_battery_mv(void)
 {
   return 3860;
 }
+
+int ats_mini_gpio_config(int pin, int mode) { (void)pin; (void)mode; return 0; }
+int ats_mini_gpio_read_pin(int pin) { return pin > 0 ? 1 : 0; }
+int ats_mini_gpio_write_pin(int pin, int value)
+{ (void)pin; (void)value; return 0; }
+int ats_mini_i2c_xfer(uint8_t addr, const void *wr, size_t wrlen,
+                      void *rd, size_t rdlen)
+{ (void)addr; (void)wr; (void)wrlen; (void)rd; (void)rdlen; return 0; }
 
 static uint8_t g_nv[4096];
 static bool g_nv_valid;
@@ -254,11 +269,32 @@ static void settle(void)
     }
 }
 
+static void toast_clear(void)
+{
+  mr_ui.toast[0] = 0;
+  mr_ui.toast_until = 0;
+  mr_ui_invalidate();
+}
+
 static void shoot(const char *name)
 {
   char path[64];
 
+  mr_ui_invalidate();      /* 화면 상태를 직접 바꾼 경우를 위해 */
   settle();
+
+  /* 화면 갱신은 실제로도 30 fps로 계속 돈다. 애드온 스크립트가 늦게 flush해도
+   * 마지막 프레임이 UI 상태를 반영하도록 몇 프레임 더 돌린다. */
+
+  usleep(30000);
+
+  for (int i = 0; i < 3; i++)
+    {
+      g_now += 33;
+      mr_ui_tick(g_now);
+      usleep(20000);
+    }
+
   snprintf(path, sizeof(path), "%s.ppm", name);
   dump_ppm(path);
 }
@@ -309,6 +345,7 @@ int main(void)
   shoot("07-menu-display");
 
   next_page();                /* System */
+  mr_ui.row = 7;              /* Add-ons / Files / Unknown sources / Root */
   shoot("08-menu-system");
 
   /* Presets 목록 */
@@ -362,6 +399,189 @@ int main(void)
   /* About */
   mr_ui.view = VIEW_ABOUT;
   shoot("14-about");
+
+  /* ---- 애드온 / 파일 관리자 ---- */
+
+  mr_ui.view = VIEW_MAIN;
+  mr_fs_mount();                        /* flash/addons + 예제 생성 */
+  mr_addon_scan();
+
+  mr_ui.view = VIEW_ADDONS;
+  mr_ui.addon_sel = 0;
+  mr_ui.addon_top = 0;
+  shoot("15-addons");
+
+  /* 서드파티 파일을 넣고, Unknown sources OFF 상태에서 실행 시도 */
+  {
+    static const char third[] =
+      "-- @type app\n-- @name My tool\n\nfunction main()\n"
+      "  mr.clear(mr.COLOR_BG)\n  mr.text(20, 60, \"hello\", mr.COLOR_TEXT, 15)\n"
+      "  mr.flush()\n  mr.sleep(100000)\nend\n";
+
+    char path[96];
+
+    snprintf(path, sizeof(path), "%s/tools.lua", MR_FS_ADDONS);
+    mr_fs_write(path, third, strlen(third));
+  }
+
+  mr_addon_scan();
+
+  {
+    int idx = mr_addon_find("tools.lua");
+
+    if (idx >= 0)
+      {
+        mr_ui.addon_sel = (int16_t)idx;
+      }
+  }
+
+  mr_ui_click();                        /* 차단 + 토스트 */
+  shoot("16-addons-unknown-off");
+  toast_clear();
+
+  /* 파일 관리자 */
+  toast_clear();
+  mr_ui_files_reload(MR_FS_ADDONS);
+  mr_ui.view = VIEW_FILES;
+  mr_ui.file_sel = 0;
+  shoot("17-files");
+
+  /* 삭제 확인 시트: 텍스트 파일 하나를 고른다 */
+  {
+    static const char note[] = "band plan notes\n";
+    char path[96];
+
+    snprintf(path, sizeof(path), "%s/notes.txt", MR_FS_ADDONS);
+    mr_fs_write(path, note, strlen(note));
+  }
+
+  mr_ui_files_reload(MR_FS_ADDONS);
+
+  for (int i = 0; i < mr_ui_file_count(); i++)
+    {
+      if (strcmp(mr_ui_file_name(i), "notes.txt") == 0)
+        {
+          mr_ui.file_sel = (int16_t)i;
+          break;
+        }
+    }
+
+  toast_clear();
+  mr_ui_click();
+  shoot("18-files-confirm");
+
+  /* 실행형 애드온 실제 실행: signal.lua */
+  {
+    int idx = mr_addon_find("signal.lua");
+
+    mr_ui.view = VIEW_ADDONS;
+
+    if (idx >= 0 && mr_addon_launch(idx))
+      {
+        mr_ui.view = VIEW_ADDON;
+
+        for (int i = 0; i < 40; i++)
+          {
+            g_now += 20;
+            mr_ui_tick(g_now);
+            usleep(20000);
+          }
+      }
+  }
+
+  shoot("19-addon-signal");
+
+  mr_addon_app_request_exit();
+  for (int i = 0; i < 20; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(10000);
+    }
+
+  /* Root 없이 로우레벨 API를 부르면 거부 + 토스트 */
+  mr_cfg.unknown_sources = 1;
+  mr_cfg.root_enabled = 0;
+
+  {
+    static const char low[] =
+      "-- @type app\n-- @name Low level test\n\nfunction main()\n"
+      "  local ok, err = mr.si_set_prop(0x0001, 0x1234)\n"
+      "  mr.clear(mr.COLOR_BG)\n"
+      "  mr.text(20, 50, \"root off: low-level api\", mr.COLOR_TEXT, 12)\n"
+      "  mr.text(20, 72, tostring(err), mr.COLOR_ORANGE, 12)\n"
+      "  mr.flush()\n  mr.sleep(100000)\nend\n";
+    char path[96];
+
+    snprintf(path, sizeof(path), "%s/lowlevel.lua", MR_FS_ADDONS);
+    mr_fs_write(path, low, strlen(low));
+  }
+
+  mr_addon_scan();
+  mr_ui.view = VIEW_ADDONS;
+
+  {
+    int idx = mr_addon_find("lowlevel.lua");
+
+    if (idx >= 0 && mr_addon_launch(idx))
+      {
+        mr_ui.view = VIEW_ADDON;
+
+        for (int i = 0; i < 20; i++)
+          {
+            g_now += 20;
+            mr_ui_tick(g_now);
+            usleep(20000);
+          }
+      }
+  }
+
+  shoot("20-root-required");
+
+  mr_addon_app_request_exit();
+  for (int i = 0; i < 20; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(10000);
+    }
+
+  /* 백그라운드 서비스: 켜면 on_tick이 돌고 토스트가 뜬다 */
+  mr_cfg.unknown_sources = 0;
+  mr_ui.view = VIEW_MAIN;
+  mr_cfg.band = 0;
+  mr_cfg.mode = MR_MODE_FM;
+  mr_cfg.freq = 93100000;
+  memcpy(mr_ui.ps, "KBS 1FM ", 9);
+  snprintf(mr_ui.rds_rt, sizeof(mr_ui.rds_rt),
+           "Classic FM 93.1 - news at 8");
+  toast_clear();
+
+  {
+    int idx = mr_addon_find("watch.lua");
+
+    if (idx >= 0)
+      {
+        mr_addon_launch(idx);           /* 서비스 켜기 */
+      }
+  }
+
+  for (int i = 0; i < 60; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(20000);
+    }
+
+  shoot("21-service-toast");
+
+  mr_lua_service_stop_all();
+  for (int i = 0; i < 20; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(10000);
+    }
 
   printf("done: %u ms of virtual time\n", g_now);
   return 0;
