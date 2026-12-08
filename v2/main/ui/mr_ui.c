@@ -13,6 +13,10 @@
 #include <strings.h>
 #include <time.h>
 
+#ifndef MR_SIM
+#  include "esp_heap_caps.h"
+#endif
+
 #include "mr_ui.h"
 #include "mr_draw.h"
 #include "mr_addon.h"
@@ -38,7 +42,8 @@ void mr_ui_invalidate(void)
   s_need_draw = true;
 }
 
-static uint16_t s_fb[MR_W * MR_H];   /* 108 KB BSS: 항상 그 자리에 둔다 */
+/* 108 KB 프레임버퍼. 내부 RAM을 아끼려고 PSRAM에 두고, 없으면 힙에서 잡는다. */
+static uint16_t *s_fb;
 
 /* 화면 잠금: UI 스레드와 애드온 스레드가 같은 프레임버퍼를 만진다 */
 static pthread_mutex_t s_disp_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1027,6 +1032,21 @@ static void ui_click_list(void)
 
 void mr_ui_init(void)
 {
+#ifndef MR_SIM
+  s_fb = heap_caps_malloc((size_t)MR_W * MR_H * sizeof(uint16_t),
+                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+
+  if (s_fb == NULL)
+    {
+      s_fb = malloc((size_t)MR_W * MR_H * sizeof(uint16_t));
+    }
+
+  if (s_fb == NULL)
+    {
+      abort();
+    }
+
   memset(&mr_ui, 0, sizeof(mr_ui));
   mr_ui.view = VIEW_MAIN;
   mr_ui.focus = FOCUS_NONE;

@@ -37,6 +37,7 @@ MAIN ─ long ─ MENU ─┬ LIST (band/preset)
 ```
 
 - 렌더링은 30 fps 상한. `s_need_draw`가 켜졌을 때만 `mr_draw_all()`.
+- 108 KB RGB565 프레임버퍼는 PSRAM에 잡는다(내부 RAM은 Wi-Fi/Lua용으로 남긴다).
 - `mr_gfx`는 더티 사각형을 스스로 넓히고, `ats_lcd_flush()`가 그 부분만 보낸다.
 - 주파수 숫자만 바뀌면 수 KB만 전송한다.
 - 애드온 스레드와 UI 스레드는 `mr_disp_lock()`으로 프레임버퍼를 공유한다.
