@@ -342,7 +342,7 @@ void settings_build(void)
              (s_theme == UI_THEME_CUSTOM)
                  ? (ui_runtime_active_name()[0] ? ui_runtime_active_name()
                                                 : "CUSTOM UI")
-                 : (const char *[]){"OFF", "BLACK", "WHITE", "LIGHT", "BLUE",
+                 : (const char *[]){"LIGHT", "BLACK", "WHITE", "LIGHT", "DARK",
                                     "GREEN"}
                        [s_theme > 5 ? 0 : s_theme]);
     snprintf(s_sbuf[ST_EIBI], sizeof(s_sbuf[ST_EIBI]), "%s",
@@ -684,11 +684,11 @@ void options_open(int page, int item)
             s_opt.title = "FREQ UNIT";
             break;
         case ST_THEME:
-            opt_label(n++, "OFF");
+            opt_label(n++, "LIGHT");
             opt_label(n++, "BLACK");
             opt_label(n++, "WHITE");
             opt_label(n++, "LIGHT");
-            opt_label(n++, "BLUE");
+            opt_label(n++, "DARK");
             opt_label(n++, "GREEN");
             {
                 char names[32][UI_RUNTIME_NAME_MAX + 1];
