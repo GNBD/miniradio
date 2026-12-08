@@ -202,7 +202,7 @@ static uint32_t s_anim_t0;
 
 /* 12프레임 x 14 ms = 168 ms. 눈으로 따라갈 수 있는 길이지만
    엔코더/버튼 입력이 오면 다음 틱에 바로 중단된다. */
-#define ANIM_FRAMES    12
+#define ANIM_FRAMES    11
 #define ANIM_FRAME_MS  14
 
 void anim_begin(int kind)

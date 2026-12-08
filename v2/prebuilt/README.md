@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 1,816,512 | `4cd60fea20c788d6bfdff3514da373a81636039a1b22d2241995c6ba04505c6a` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 1,750,976 | `c8f2626be3aac7a1e2e6e21c18c3e09f0d3f31915b5389ad3064ecfe8336eee6` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 1,816,480 | `4cb7801b55b9b9ec996ad5977329efd9bc8d9efb0a28ad9f0593602e863791b7` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 1,750,944 | `b567ca5e3ba3f5440e96851d0eb6464ed504551f2bbab7c8946808ea813631c8` |
 | `bootloader.bin` | `0x0` | 22,496 | `6c2a858b21dee8860d54d6a98644923c8c2540ad0ad12277d888a3bfb930a64e` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -44,7 +44,7 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 * 5x2 page-turned category grid; card category pages with live values,
   switches and `>` sub pages; option sheet with an accent-coloured selection
 * volume and brightness share one top horizontal level pill
-* 12-frame ease-out menu slide (Display > Animations switches it off)
+* 11-frame ease-out menu slide (Display > Animations switches it off)
 * decoder overlay under the frequency card (CW / RTTY text, SSTV image area)
 * card list Favorites / ATS list, card Splash / About pages
 * the old app grid / MORE list and the old settings list are gone; every

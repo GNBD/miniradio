@@ -107,7 +107,7 @@ Leaving returns straight to the 5x2 Settings grid.
 ## Animations
 
 `Display > Animations` (stored in NVS, default on) switches the transitions:
-menu slide (12 frames, 14 ms per frame, ease-out) and the boot transition from
+menu slide (11 frames, 14 ms per frame, ease-out) and the boot transition from
 the splash to the main screen. Frames are drawn with a clip region, so encoder
 input is never held back and any button/encoder event cancels the transition
 on the next tick; with the switch off every screen is drawn in one pass.
