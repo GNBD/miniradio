@@ -226,7 +226,7 @@ python3 -m esptool --chip esp32s3 -p /dev/ttyUSB0 write_flash 0 backup-16mb.bin
 **0) 실제 링크까지 완료 — `prebuilt/nuttx.bin`**
 
 이 저장소의 코드로 NuttX 커널을 **실제로 빌드·링크**해 ESP32-S3 이미지를
-만들었다. 674,632 바이트, SHA-256 `c72e90a…de52b`(전체 값은
+만들었다. 674,632 바이트, SHA-256 `b54bcbb…f4b8`(전체 값은
 [`prebuilt/README.md`](prebuilt/README.md)).
 `miniradio_main`·`mr_lua_app_start`·`mr_addon_launch`·`lua_newstate`·
 `smart_initialize`·`setjmp`/`longjmp`·`ats_lcd_flush`·`esp_qeinitialize`·
@@ -270,6 +270,14 @@ drom0          674,600 B / 16 MB   (4.0%)
 
 시뮬레이터는 실제 Lua 엔진으로 `signal.lua` 를 실행해 그 화면(19번)을 찍는다.
 `flash/` 디렉터리에 진짜 `/flash` 를 흉내 내므로 애드온을 고쳐 가며 바로 볼 수 있다.
+같은 실행의 끝에서 `mr.*` API 자기 검사 13항목(주파수·대역·볼륨·프리셋 저장/호출·
+배터리·파일 쓰기/읽기/삭제·Root 거부·GPIO/I²C 가드)을 돌려 결과를 출력한다.
+
+```
+selftest: 27245.880 PASS freq>0; PASS band(1); PASS set_freq; PASS vol;
+          PASS preset; PASS recall; PASS batt; PASS fs_write; PASS fs_read;
+          PASS fs_remove; PASS root deny; PASS gpio guard; PASS i2c guard
+```
 
 **3) radio-os 웹 에뮬레이터** — 저장소의 에뮬레이터에 `prebuilt/nuttx.bin`을
 직접 넣어 봤다. 이미지 파싱(3개 세그먼트, 엔트리 0x403a0010)과 세그먼트

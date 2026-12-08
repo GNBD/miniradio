@@ -5,7 +5,7 @@
 | 항목 | 값 |
 |---|---|
 | 파일 | `nuttx.bin` (674,632 바이트) |
-| SHA-256 | `c72e90acfc6183ab2af9409b504de3deeec43b80945d6ca34e068fe5140de52b` |
+| SHA-256 | `b54bcbb490a3ce24dba67c0bedd03352607dbae5b0c1596bba74ed6b7feef4b8` |
 | 대상 | ESP32-S3 N16R8 (ATS-Mini), 16 MB QIO |
 | 부팅 | 플래시 `0x0` 직부팅 (ESP-IDF 부트로더 없음) |
 | 커널 | Apache NuttX master (2026-12-08 시점) |

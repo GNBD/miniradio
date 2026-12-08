@@ -1173,7 +1173,7 @@ static int l_log(lua_State *L)
   const char *msg = luaL_checkstring(L, 1);
   char name[MR_LUA_NAME_LEN];
   char path[MR_FS_PATH_MAX];
-  char line[112];
+  char line[192];
   uint32_t ms = mr_millis();
 
   base_name(s->path, name, sizeof(name));

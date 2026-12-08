@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "ats_lcd.h"
@@ -299,6 +300,105 @@ static void shoot(const char *name)
   dump_ppm(path);
 }
 
+/* mr.* API 자기 검사: 결과를 애드온 로그 파일에 남기고 여기서 읽어 출력한다. */
+
+static void selftest(void)
+{
+  static const char src[] =
+    "-- @type app\n"
+    "-- @name selftest\n"
+    "\n"
+    "function main()\n"
+    "  local res = {}\n"
+    "  local function chk(name, ok)\n"
+    "    res[#res + 1] = (ok and \"PASS \" or \"FAIL \") .. name\n"
+    "  end\n"
+    "  chk(\"freq>0\", mr.get_freq() > 0)\n"
+    "  mr.set_band(1)\n"
+    "  chk(\"band(\" .. mr.get_band() .. \")\", mr.get_band() == 1)\n"
+    "  local f0 = mr.get_freq()\n"
+    "  mr.set_freq(f0)\n"
+    "  local f1 = mr.get_freq()\n"
+    "  mr.set_freq(f1)\n"
+    "  chk(\"set_freq\", mr.get_freq() == f1)\n"
+    "  mr.set_vol(20)\n"
+    "  chk(\"vol\", mr.get_vol() == 20)\n"
+    "  local fcur = mr.get_freq()\n"
+    "  mr.preset_save(1, \"test\")\n"
+    "  local p = mr.preset_get(1)\n"
+    "  chk(\"preset\", p ~= nil and p.hz == fcur and p.name == \"test\")\n"
+    "  mr.set_band(0)\n"
+    "  mr.preset_recall(1)\n"
+    "  chk(\"recall\", mr.get_freq() == fcur and mr.get_band() == 1)\n"
+    "  chk(\"batt\", mr.get_batt() ~= nil)\n"
+    "  chk(\"fs_write\", mr.fs_write(\"addons/tmp.txt\", \"hi\"))\n"
+    "  chk(\"fs_read\", mr.fs_read(\"addons/tmp.txt\") == \"hi\")\n"
+    "  chk(\"fs_remove\", mr.fs_remove(\"addons/tmp.txt\"))\n"
+    "  chk(\"root deny\", mr.si_set_prop(1, 2) == nil)\n"
+    "  chk(\"gpio guard\", mr.gpio_mode(5, \"in\") == nil)\n"
+    "  chk(\"i2c guard\", mr.i2c_write(0x11, { 1 }) == nil)\n"
+    "  mr.log(table.concat(res, \"; \"))\n"
+    "end\n";
+
+  char path[96];
+  char line[1024];
+  int idx;
+  int fd;
+  int n;
+
+  snprintf(path, sizeof(path), "%s/selftest.lua", MR_FS_ADDONS);
+  mr_fs_write(path, src, strlen(src));
+
+  mr_cfg.unknown_sources = 1;
+  mr_addon_scan();
+  idx = mr_addon_find("selftest.lua");
+
+  if (idx < 0 || !mr_addon_launch(idx))
+    {
+      printf("selftest: cannot run\n");
+      return;
+    }
+
+  mr_ui.view = VIEW_ADDON;
+
+  for (int i = 0; i < 30; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(20000);
+    }
+
+  mr_addon_app_request_exit();
+
+  for (int i = 0; i < 20; i++)
+    {
+      g_now += 20;
+      mr_ui_tick(g_now);
+      usleep(10000);
+    }
+
+  snprintf(path, sizeof(path), "%s/selftest.log", MR_FS_ADDONS);
+  fd = open(path, O_RDONLY);
+
+  if (fd < 0)
+    {
+      printf("selftest: no log\n");
+      return;
+    }
+
+  n = read(fd, line, sizeof(line) - 1);
+  close(fd);
+
+  if (n <= 0)
+    {
+      printf("selftest: empty log\n");
+      return;
+    }
+
+  line[n] = 0;
+  printf("selftest: %s", line);
+}
+
 int main(void)
 {
   memset(&mr_cfg, 0, sizeof(mr_cfg));
@@ -582,6 +682,8 @@ int main(void)
       mr_ui_tick(g_now);
       usleep(10000);
     }
+
+  selftest();
 
   printf("done: %u ms of virtual time\n", g_now);
   return 0;
