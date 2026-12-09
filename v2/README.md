@@ -53,8 +53,7 @@ v2/
 ## UI
 
 See [docs/ui.md](docs/ui.md). Screenshots in [docs/screenshots](docs/screenshots)
-are rendered from this build by the ATS-Mini emulator (the firmware's own
-LovyanGFX output), not mock-ups.
+are captures of the firmware's own LovyanGFX output, not mock-ups.
 
 ## Notes
 
