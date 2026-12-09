@@ -35,7 +35,7 @@ extern int         s_kp_mode;
 #define ST_BRIGHT_LEVEL  0x7F
 
 enum { KP_MODE_WIFI = 0, KP_MODE_WEATHER, KP_MODE_SPLASH_CALL,
-       KP_MODE_SPLASH_WEL };
+       KP_MODE_SPLASH_WEL, KP_MODE_FILE_NAME };
 
 /* ---- HMI 내부 함수 (분할 파일 간 호출) ---- */
 void brightness_apply(void);

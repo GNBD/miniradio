@@ -6,6 +6,8 @@ new card based UI.
 * Sources: v1 `main/` and `components/` are the base, unchanged — AM/FM/LW/SW,
   SSB/BFO, RDS, EiBi, decode, BLE (NUS), Wi-Fi + web UI, weather, splash, quick
   config, battery, audio, LittleFS/Lua runtime.
+* Step 3: `/flash` file manager, Lua 5.4.7 add-ons, language packs + Hangul
+  bitmap font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
 * UI layer: card main screen, 5x2 category grid, card list category pages with
   sub pages, 3x2 quick popup, rounded level sliders, light non-blocking
   transitions (`Display > Animations`), v1 4x10 keypad.
@@ -29,7 +31,8 @@ v2/
   CMakeLists.txt  sdkconfig.defaults  partitions.csv
   main/            v1 firmware sources + ui/ui_shell.c (new UI shell)
   components/      v1 drivers (si4732, display, encoder, audio, band, battery,
-                   rds, storage, lua, lovyan_gfx)
+                   rds, storage, lua, lovyan_gfx) + display/fonts/kr16.bin
+                   (16x16 Hangul bitmap font, NanumGothic OFL)
   docs/            ui.md, screenshots/
   prebuilt/        flashable images
 ```

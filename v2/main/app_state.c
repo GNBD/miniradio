@@ -180,6 +180,7 @@ uint32_t s_sw_wait_until;
 int32_t  s_pending_steps;
 uint32_t s_last_tune_ms;
 bool     s_freq_dirty;
+volatile bool s_main_redraw;
 
 ats_state_t s_ats;
 uint32_t    s_ats_ms;

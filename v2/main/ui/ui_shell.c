@@ -32,6 +32,12 @@
 #include "eibi.h"
 #include "decode.h"
 #include "audio.h"
+#include "lang.h"
+#include "ui_files.h"
+#include "ui_addons.h"
+#include "ui_lang.h"
+#include "addons.h"
+#include "ui_icons.h"
 
 /* ------------------------------------------------------------------ 정의 */
 
@@ -52,12 +58,14 @@ enum { REQ_ANY = 0, REQ_FM, REQ_AM, REQ_SSB };
 
 enum {
     TG_RDS = 0, TG_STEREO, TG_DEEMPH, TG_LINEFLT,
-    TG_BLE, TG_PSAVE, TG_AUTOBRT,
+    TG_BLE, TG_PSAVE, TG_AUTOBRT, TG_UNKNOWN, TG_ROOT,
 };
 
 enum {
     PG_WIFI = 0, PG_TIME, PG_FAV, PG_ATS, PG_EIBI, PG_SPLASH,
     PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
+    PG_FILES, PG_FILES_NEW, PG_FILES_REN, PG_FILES_DEL,
+    PG_ADDONS, PG_LANG,
 };
 
 typedef struct {
@@ -135,6 +143,20 @@ static const sh_entry_t R_PRESET[] = {
     ITEM("ATS list",   "Auto stored stations", SH_PAGE, PG_ATS),
 };
 
+static const sh_entry_t R_FILES[] = {
+    ITEM("Browse /flash", "Folders and files", SH_PAGE, PG_FILES),
+    ITEM("New folder", "In the current folder", SH_PAGE, PG_FILES_NEW),
+    ITEM("Rename", "Pick a file or folder", SH_PAGE, PG_FILES_REN),
+    ITEM("Delete", "Remove with confirm", SH_PAGE, PG_FILES_DEL),
+};
+
+static const sh_entry_t R_ADDONS[] = {
+    ITEM("Add-ons", "Lua apps and services", SH_PAGE, PG_ADDONS),
+    ITEMSR("Unknown sources", "Run third-party scripts", SH_TGL, TG_UNKNOWN,
+           REQ_ANY),
+    ITEMSR("Root", "Hardware and system writes", SH_TGL, TG_ROOT, REQ_ANY),
+};
+
 static const sh_entry_t R_TOOLS[] = {
     ITEM("EiBi",      "Shortwave schedule", SH_PAGE, PG_EIBI),
     ITEM("Splash",    "Startup screen", SH_PAGE, PG_SPLASH),
@@ -179,6 +201,8 @@ static const sh_cat_t s_cats[] = {
     CAT("Decode",  9, R_DECODE),
     CAT("Clock",  10, R_CLOCK),
     CAT("Weather", 11, R_WEATHER),
+    CAT("Files",  14, R_FILES),
+    CAT("Add-ons", 15, R_ADDONS),
 };
 #define CAT_COUNT ((int)(sizeof(s_cats) / sizeof(s_cats[0])))
 #define GRID_COLS 5
@@ -237,6 +261,7 @@ static int anim_ease(int t)
 }
 
 static void shell_draw_body(bool clear_bg, int dx);
+static int s_shift_y;   /* 세로 슬라이드 오프셋 (애니메이션) */
 
 void anim_tick(uint32_t now)
 {
@@ -256,30 +281,29 @@ void anim_tick(uint32_t now)
     }
     int p = anim_ease(t);
 
-    int dx = UI_W - (UI_W * p) / 1000;
+    /* 세로 슬라이드: 열 때 아래→위, 닫을 때 위→아래 */
+    int dy = UI_H - (UI_H * p) / 1000;
     if (s_anim_kind == ANIM_BACK) {
-        dx = -dx;
+        dy = -dy;
     }
 
-    /* 클립 영역을 배경으로 먼저 지우고 새 화면을 얹는다.
-       (타일 사이로 이전 화면이 비치는 일 없음) */
-    int x0 = (dx > 0) ? dx : 0;
-    int w = UI_W - x0;
-    if (w < 1) {
-        w = 1;
+    /* 스프라이트 안에서 배경 + 이동한 프레임을 완성한 뒤 한 번만 전송 */
+    int y0 = (dy > 0) ? dy : 0;
+    int h = UI_H - y0;
+    if (h < 1) {
+        h = 1;
     }
-    display_set_clip((int16_t)x0, 0, (uint16_t)w, UI_H);
-    display_fill_rect((int16_t)x0, 0, (uint16_t)w, UI_H, UI_BG);
-    shell_draw_body(false, dx);
+    s_shift_y = dy;
+    display_set_clip(0, (int16_t)y0, UI_W, (uint16_t)h);
+    display_fill_rect(0, (int16_t)y0, UI_W, (uint16_t)h, UI_BG);
+    shell_draw_body(false, 0);
     display_clear_clip();
+    s_shift_y = 0;
     display_flush();
 
     if (last) {
+        /* 마지막 프레임은 이미 dx=0 의 최종 화면이다: 다시 그리지 않는다 */
         s_anim_kind = ANIM_NONE;
-        /* 애니메이션 도중 다른 화면으로 넘어갔으면 그 화면을 덮지 않는다 */
-        if (s_hmi == HMI_MENU) {
-            shell_redraw();
-        }
     }
 }
 
@@ -337,6 +361,8 @@ static bool entry_toggle_on(const sh_entry_t *e)
         case TG_BLE:     return s_ble_on;
         case TG_PSAVE:   return s_power_save;
         case TG_AUTOBRT: return s_auto_bright;
+        case TG_UNKNOWN: return addons_unknown_sources();
+        case TG_ROOT:    return addons_root();
         }
         break;
     default:
@@ -438,159 +464,49 @@ static void icon_ring(int cx, int cy, int r, uint16_t col)
                             (uint16_t)r, col);
 }
 
-/* 작은 아이콘 세트 (선/사각/원만 사용) */
+/* 24x24 도트 아이콘: 비트맵 마스크를 그대로 찍는다 */
+static void sh_icon1(int id, int cx, int cy, uint16_t col)
+{
+    if (id < 0 || id > 16) {
+        id = 0;
+    }
+    for (int row = 0; row < 24; ++row) {
+        const char *line = UI_ICON[id][row];
+        for (int c = 0; c < 24; ++c) {
+            if (line[c] != '#') {
+                continue;
+            }
+            display_fill_rect((int16_t)(cx - 12 + c), (int16_t)(cy - 12 + row),
+                              1, 1, col);
+        }
+    }
+}
+
+/* 2px 굵기: 같은 아이콘을 1px 겹쳐 세 번 그린다 */
 static void sh_icon(int id, int cx, int cy, uint16_t col)
 {
+    sh_icon1(id, cx, cy, col);
+}
+
+/* 비선택 타일에도 아이콘별 포인트 컬러 */
+static uint16_t icon_color(int id)
+{
     switch (id) {
-    case 0: { /* Radio: antenna mast + waves */
-        display_fill_rect((int16_t)cx, (int16_t)(cy - 8), 2, 13, col);
-        display_draw_line((int16_t)(cx - 6), (int16_t)(cy + 6),
-                          (int16_t)(cx + 7), (int16_t)(cy + 6), col);
-        display_draw_line((int16_t)(cx + 4), (int16_t)(cy - 7),
-                          (int16_t)(cx + 8), (int16_t)(cy - 10), col);
-        display_draw_line((int16_t)(cx + 4), (int16_t)(cy - 3),
-                          (int16_t)(cx + 9), (int16_t)(cy - 3), col);
-        break;
-    }
-    case 1: { /* Tune: dial with needle */
-        icon_ring(cx, cy, 8, col);
-        display_draw_line((int16_t)cx, (int16_t)cy,
-                          (int16_t)(cx + 5), (int16_t)(cy - 5), col);
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy - 1), 3, 3, col);
-        break;
-    }
-    case 2: { /* Audio: speaker */
-        display_fill_rect((int16_t)(cx - 8), (int16_t)(cy - 3), 5, 7, col);
-        display_draw_line((int16_t)(cx - 3), (int16_t)(cy - 3),
-                          (int16_t)(cx + 2), (int16_t)(cy - 8), col);
-        display_draw_line((int16_t)(cx + 2), (int16_t)(cy - 8),
-                          (int16_t)(cx + 2), (int16_t)(cy + 8), col);
-        display_draw_line((int16_t)(cx - 3), (int16_t)(cy + 3),
-                          (int16_t)(cx + 2), (int16_t)(cy + 8), col);
-        display_draw_line((int16_t)(cx + 6), (int16_t)(cy - 4),
-                          (int16_t)(cx + 6), (int16_t)(cy + 3), col);
-        break;
-    }
-    case 3: { /* Display: brightness */
-        icon_circle(cx, cy, 4, col);
-        for (int i = 0; i < 4; ++i) {
-            static const int dx[4] = { 0, 0, -8, 8 };
-            static const int dy[4] = { -8, 8, 0, 0 };
-            display_fill_rect((int16_t)(cx + dx[i] - 1),
-                              (int16_t)(cy + dy[i] - 1), 2, 2, col);
-        }
-        display_draw_line((int16_t)(cx - 6), (int16_t)(cy - 6),
-                          (int16_t)(cx - 4), (int16_t)(cy - 4), col);
-        display_draw_line((int16_t)(cx + 6), (int16_t)(cy + 6),
-                          (int16_t)(cx + 4), (int16_t)(cy + 4), col);
-        display_draw_line((int16_t)(cx + 6), (int16_t)(cy - 6),
-                          (int16_t)(cx + 4), (int16_t)(cy - 4), col);
-        display_draw_line((int16_t)(cx - 6), (int16_t)(cy + 6),
-                          (int16_t)(cx - 4), (int16_t)(cy + 4), col);
-        break;
-    }
-    case 4: { /* Network: wifi arcs */
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy + 4), 3, 3, col);
-        for (int i = 0; i < 3; ++i) {
-            int r = 4 + i * 3;
-            display_draw_line((int16_t)(cx - r), (int16_t)(cy + 2 - 0),
-                              (int16_t)(cx - r / 2), (int16_t)(cy - r / 2),
-                              col);
-            display_draw_line((int16_t)(cx + r), (int16_t)(cy + 2),
-                              (int16_t)(cx + r / 2), (int16_t)(cy - r / 2),
-                              col);
-        }
-        break;
-    }
-    case 5: { /* Bluetooth */
-        display_fill_rect((int16_t)cx, (int16_t)(cy - 8), 2, 16, col);
-        display_draw_line((int16_t)cx, (int16_t)(cy - 8),
-                          (int16_t)(cx + 5), (int16_t)(cy - 3), col);
-        display_draw_line((int16_t)(cx + 5), (int16_t)(cy - 3),
-                          (int16_t)(cx - 4), (int16_t)(cy + 4), col);
-        display_draw_line((int16_t)cx, (int16_t)(cy + 8),
-                          (int16_t)(cx + 5), (int16_t)(cy + 3), col);
-        display_draw_line((int16_t)(cx + 5), (int16_t)(cy + 3),
-                          (int16_t)(cx - 4), (int16_t)(cy - 4), col);
-        break;
-    }
-    case 6: { /* Presets: star */
-        display_draw_line((int16_t)cx, (int16_t)(cy - 8),
-                          (int16_t)(cx + 2), (int16_t)(cy - 2), col);
-        display_draw_line((int16_t)(cx + 2), (int16_t)(cy - 2),
-                          (int16_t)(cx + 8), (int16_t)(cy - 2), col);
-        display_draw_line((int16_t)(cx + 8), (int16_t)(cy - 2),
-                          (int16_t)(cx + 3), (int16_t)(cy + 2), col);
-        display_draw_line((int16_t)(cx + 3), (int16_t)(cy + 2),
-                          (int16_t)(cx + 5), (int16_t)(cy + 8), col);
-        display_draw_line((int16_t)(cx + 5), (int16_t)(cy + 8),
-                          (int16_t)cx, (int16_t)(cy + 4), col);
-        display_draw_line((int16_t)cx, (int16_t)(cy + 4),
-                          (int16_t)(cx - 5), (int16_t)(cy + 8), col);
-        display_draw_line((int16_t)(cx - 5), (int16_t)(cy + 8),
-                          (int16_t)(cx - 3), (int16_t)(cy + 2), col);
-        display_draw_line((int16_t)(cx - 3), (int16_t)(cy + 2),
-                          (int16_t)(cx - 8), (int16_t)(cy - 2), col);
-        display_draw_line((int16_t)(cx - 8), (int16_t)(cy - 2),
-                          (int16_t)(cx - 2), (int16_t)(cy - 2), col);
-        display_draw_line((int16_t)(cx - 2), (int16_t)(cy - 2),
-                          (int16_t)cx, (int16_t)(cy - 8), col);
-        break;
-    }
-    case 7: { /* Tools: wrench-ish bars */
-        display_fill_rect((int16_t)(cx - 7), (int16_t)(cy - 6), 4, 12, col);
-        display_fill_rect((int16_t)(cx + 3), (int16_t)(cy - 6), 4, 12, col);
-        display_fill_round_rect((int16_t)(cx - 3), (int16_t)(cy - 7), 6, 6,
-                                3, col);
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy - 1), 2, 9, col);
-        break;
-    }
-    case 8: { /* System: gear */
-        icon_ring(cx, cy, 6, col);
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy - 9), 3, 4, col);
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy + 6), 3, 4, col);
-        display_fill_rect((int16_t)(cx - 9), (int16_t)(cy - 1), 4, 3, col);
-        display_fill_rect((int16_t)(cx + 6), (int16_t)(cy - 1), 4, 3, col);
-        icon_circle(cx, cy, 2, col);
-        break;
-    }
-    case 9: { /* Decode: waveform */
-        static const uint8_t h[7] = { 6, 12, 4, 16, 8, 12, 5 };
-        for (int i = 0; i < 7; ++i) {
-            display_fill_rect((int16_t)(cx - 7 + i * 2),
-                              (int16_t)(cy - h[i] / 2), 1, h[i], col);
-        }
-        break;
-    }
-    case 10: { /* Clock */
-        icon_ring(cx, cy, 8, col);
-        display_draw_line((int16_t)cx, (int16_t)cy,
-                          (int16_t)cx, (int16_t)(cy - 5), col);
-        display_draw_line((int16_t)cx, (int16_t)cy,
-                          (int16_t)(cx + 4), (int16_t)(cy + 2), col);
-        break;
-    }
-    case 13: { /* List */
-        for (int i = 0; i < 3; ++i) {
-            int y = cy - 6 + i * 6;
-            display_fill_rect((int16_t)(cx - 8), (int16_t)y, 16, 2, col);
-        }
-        break;
-    }
-    case 12: { /* Power */
-        icon_ring(cx, cy, 7, col);
-        display_fill_rect((int16_t)(cx - 1), (int16_t)(cy - 10), 3, 9, col);
-        break;
-    }
-    case 11: { /* Weather: sun + cloud line */
-        icon_circle((int16_t)(cx - 3), (int16_t)(cy - 3), 4, col);
-        display_fill_round_rect((int16_t)(cx - 5), (int16_t)(cy + 1), 14, 7,
-                                3, col);
-        break;
-    }
-    default:
-        icon_circle(cx, cy, 5, col);
-        break;
+    case 0:  return UI_BLUE;    /* Radio */
+    case 1:  return UI_GOLD;    /* Tune */
+    case 2:  return UI_OK;      /* Audio */
+    case 3:  return UI_WARN;    /* Display */
+    case 4:  return UI_BLUE;    /* Network */
+    case 5:  return UI_ACC;     /* Bluetooth */
+    case 6:  return UI_GOLD;    /* Presets */
+    case 7:  return UI_MUTED;   /* Tools */
+    case 8:  return UI_FG;      /* System */
+    case 9:  return UI_OK;      /* Decode */
+    case 10: return UI_MUTED;   /* Clock */
+    case 11: return UI_GOLD;    /* Weather */
+    case 14: return UI_ACC;     /* Files */
+    case 15: return UI_RED;     /* Add-ons */
+    default: return UI_MUTED;
     }
 }
 
@@ -599,23 +515,27 @@ static void sh_icon(int id, int cx, int cy, uint16_t col)
 static void shell_header(const char *title, int page, int pages)
 {
     char buf[24];
-    display_fill_rect(0, 0, UI_W, 20, UI_BG);
+    int sy = s_shift_y;
+    display_fill_rect(0, (int16_t)(0 + sy), UI_W, 20, UI_BG);
     if (title && title[0]) {
-        display_draw_text(10, 2, title, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
-                          DISPLAY_DATUM_TL);
+        display_draw_text(10, (int16_t)(2 + sy), title, DISPLAY_FONT_SMALL,
+                          UI_FG, UI_BG, DISPLAY_DATUM_TL);
     } else if (s_ui.clock[0]) {
-        display_draw_text(10, 4, s_ui.clock, DISPLAY_FONT_TINY, UI_MUTED,
-                          UI_BG, DISPLAY_DATUM_TL);
+        display_draw_text(10, (int16_t)(4 + sy), s_ui.clock,
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TL);
     }
     if (pages > 1) {
         snprintf(buf, sizeof(buf), "%d/%d", page + 1, pages);
-        display_draw_text(UI_W - 10, 5, buf, DISPLAY_FONT_TINY, UI_MUTED,
-                          UI_BG, DISPLAY_DATUM_TR);
+        display_draw_text(UI_W - 10, (int16_t)(5 + sy), buf,
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TR);
     }
 }
 
 static void page_dots(int count, int cur, int y)
 {
+    y += s_shift_y;
     if (count < 2) {
         return;
     }
@@ -657,7 +577,7 @@ static void grid_draw(bool clear_bg, int dx)
     }
     int pages = (CAT_COUNT + GRID_PER - 1) / GRID_PER;
     int page = s_grid_cur / GRID_PER;
-    shell_header("Settings", page, pages);
+    shell_header(tr("Settings"), page, pages);
 
     /* 5열 x 2행: 좌우 여백과 간격을 같게 맞춘 카드 타일 */
     const int tw = 57;
@@ -675,7 +595,7 @@ static void grid_draw(bool clear_bg, int dx)
         int col = i % GRID_COLS;
         int row = i / GRID_COLS;
         int x = gx + col * (tw + gapx) + dx;
-        int y = gy + row * (th + gapy);
+        int y = gy + row * (th + gapy) + s_shift_y;
         bool cur = (idx == s_grid_cur);
         uint16_t fill = cur ? UI_HSEL : UI_PANEL;
         display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
@@ -684,14 +604,14 @@ static void grid_draw(bool clear_bg, int dx)
             display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
                                     (uint16_t)th, 14, UI_ACC);
         }
-        sh_icon(s_cats[idx].icon, x + tw / 2, y + 21,
-                cur ? UI_ACC_HI : UI_MUTED);
+        sh_icon(s_cats[idx].icon, x + tw / 2, y + 22,
+                cur ? UI_ACC_HI : icon_color(s_cats[idx].icon));
         char lbl[16];
         fit_text(lbl, sizeof(lbl),
-                 s_cats[idx].tile ? s_cats[idx].tile : s_cats[idx].label,
+                 tr(s_cats[idx].tile ? s_cats[idx].tile : s_cats[idx].label),
                  DISPLAY_FONT_TINY, tw - 6);
         display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 15), lbl,
-                          DISPLAY_FONT_TINY, cur ? UI_FG : UI_MUTED, fill,
+                          DISPLAY_FONT_TINY, UI_FG, fill,
                           DISPLAY_DATUM_TC);
     }
     page_dots(pages, page, UI_H - 8);
@@ -707,7 +627,7 @@ static void cat_draw(bool clear_bg, int dx)
     int n = cat_visible_count(s_cat);
     int pages = (n + CAT_ROWS - 1) / CAT_ROWS;
     int page = (n > 0) ? (s_cur / CAT_ROWS) : 0;
-    shell_header(s_cats[s_cat].label, page, pages);
+    shell_header(tr(s_cats[s_cat].label), page, pages);
 
     const int rh = 30;
     const int gap = 3;
@@ -724,7 +644,7 @@ static void cat_draw(bool clear_bg, int dx)
         if (!e) {
             break;
         }
-        int y = 24 + i * (rh + gap);
+        int y = 24 + i * (rh + gap) + s_shift_y;
         bool cur = (idx == s_cur);
         uint16_t fill = cur ? UI_HSEL : UI_PANEL;
         display_fill_round_rect((int16_t)(x0 + dx), (int16_t)y, (uint16_t)w,
@@ -735,16 +655,19 @@ static void cat_draw(bool clear_bg, int dx)
         }
 
         int ix = x0 + dx + 21;
-        sh_icon(s_cats[s_cat].icon, ix, y + 10, cur ? UI_ACC_HI : UI_MUTED);
+        sh_icon(s_cats[s_cat].icon, ix, y + 15,
+                cur ? UI_ACC_HI : icon_color(s_cats[s_cat].icon));
 
         char lbl[24];
-        fit_text(lbl, sizeof(lbl), e->label, DISPLAY_FONT_SMALL, w - 120);
+        fit_text(lbl, sizeof(lbl), tr(e->label), DISPLAY_FONT_SMALL,
+                 w - 120);
         display_draw_text((int16_t)(x0 + dx + 40), (int16_t)(y + 3), lbl,
                           DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG, fill,
                           DISPLAY_DATUM_TL);
         if (e->sub) {
             char sub[40];
-            fit_text(sub, sizeof(sub), e->sub, DISPLAY_FONT_TINY, w - 120);
+            fit_text(sub, sizeof(sub), tr(e->sub), DISPLAY_FONT_TINY,
+                     w - 120);
             display_draw_text((int16_t)(x0 + dx + 40), (int16_t)(y + 19), sub,
                               DISPLAY_FONT_TINY, UI_MUTED, fill,
                               DISPLAY_DATUM_TL);
@@ -898,6 +821,12 @@ static void shell_page_open(int page)
     case PG_CLOCK:   app_open_clock(); break;
     case PG_WEATHER: app_open_weather(); break;
     case PG_BLERST:  open_ble_rst_confirm(); break;
+    case PG_FILES:   files_open(0); break;
+    case PG_FILES_NEW: files_open_keypad(0); break;
+    case PG_FILES_REN: files_open(1); break;
+    case PG_FILES_DEL: files_open(2); break;
+    case PG_ADDONS:  addons_open(); break;
+    case PG_LANG:    lang_open(); break;
     default: break;
     }
 }
@@ -947,6 +876,13 @@ static void entry_activate(const sh_entry_t *e)
             s_auto_bright = !s_auto_bright;
             brightness_apply();
             mark_change();
+            break;
+        case TG_UNKNOWN:
+            addons_set_unknown_sources(!addons_unknown_sources());
+            addons_bg_tick(now_ms() + 5000);
+            break;
+        case TG_ROOT:
+            addons_set_root(!addons_root());
             break;
         }
         anim_cancel();

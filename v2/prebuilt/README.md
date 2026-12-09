@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 1,816,480 | `4cb7801b55b9b9ec996ad5977329efd9bc8d9efb0a28ad9f0593602e863791b7` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 1,750,944 | `b567ca5e3ba3f5440e96851d0eb6464ed504551f2bbab7c8946808ea813631c8` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,214,528 | `437933295a75147e81363d45d79e2335506c156b7e35272ad68937e9187ab16b` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,148,992 | `5c23c70c1d4b504d8805ccaf0245ec040b178068ca2a65e60d8e352d2db639c9` |
 | `bootloader.bin` | `0x0` | 22,496 | `6c2a858b21dee8860d54d6a98644923c8c2540ad0ad12277d888a3bfb930a64e` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -33,6 +33,21 @@ nvs 0x9000 20K | otadata 0xE000 8K | app0 0x10000 3.5M | app1 0x390000 3.5M
 ffat 0x710000 1.3M | recovery 0x860000 1.6M | littlefs 0xA00000 5.6M
 rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 ```
+
+## What is new in this image (Step 3)
+
+* `/flash` LittleFS file manager (Settings ▸ Files): folders, `..`, run `.lua`,
+  new folder / rename with the 4x10 keypad, delete with a confirm sheet.
+* Lua 5.4.7 add-on engine (Settings ▸ Add-ons): `-- @type app|background`,
+  `@name`, `@interval`, up to four background services, `Unknown sources` +
+  `Root` permissions, three built-in examples (`signal.lua`, `morse.lua`,
+  `watch.lua`) and a CRC trust list in `/flash/addons/.trust`.
+* `/flash` console on USB-Serial/JTAG: `mrput`, `mrls`, `mrdel`, `mrscreen`.
+* Language packs in `/flash/lang` (built-in English/Korean) with a 5x2 flag
+  picker and a 16x16 Hangul bitmap font.
+* Menu: Files and Add-ons tiles, Language row in System, Wi-Fi arcs icon,
+  Light/Dark/White/Black/Green themes, bold 2px menu icons.
+* Remote (BLE/web) changes no longer jump screens: values refresh in place.
 
 ## UI in this build
 

@@ -132,3 +132,21 @@ sliders and the animation engine on top of the v1 drawing helpers (`ui_core`,
 the web UI are the v1 modules unchanged. The old app grid / MORE list and the
 old settings list have been removed; every screen is reached from the 5x2
 grid and every return path goes back into it.
+
+## Step 3 additions
+
+| Tile / row | What it does |
+|---|---|
+| Files (tile) | `/flash` manager: list folders/files, `..`, run a `.lua`, new folder and rename through the 4x10 keypad, delete with a confirm sheet |
+| Add-ons (tile) | Lua add-on list (`APP` / `ON-OFF` for background services) plus the `Unknown sources` and `Root` toggles |
+| System ▸ Language | 5x2 flag picker: built-in English/Korean and any `/flash/lang/*.lua` pack |
+
+Theme list is now `Light`, `Dark`, `White`, `Black`, `Green` only (stored values
+1..5 keep their old meaning; anything else falls back to Light).
+
+Menu icons are drawn with 3 overlaid passes (2 px strokes) and a per-category
+accent colour, labels use the primary text colour.
+
+Remote control (BLE / web) no longer switches screens: the current screen stays
+and the main screen's status bar, five top chips and bottom strip refresh in
+place.

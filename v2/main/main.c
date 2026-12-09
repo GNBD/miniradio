@@ -64,6 +64,10 @@
 #include "weather.h"
 #include "hmi.h"
 #include "ui_shell.h"
+#include "addons.h"
+#include "lang.h"
+#include "console.h"
+#include "flashfs.h"
 #include "ble.h"
 #include "net_bridge.h"
 
@@ -869,6 +873,8 @@ void app_main(void)
         memset(&s_ats_list, 0, sizeof(s_ats_list));
     }
     eibi_fs_mount();
+    lang_init();
+    addons_init();
 #if EXLU_ENABLE
     if (s_theme == UI_THEME_CUSTOM) {
         exlu_boot_apply_theme();   /* littlefs 의 테마 EXLU 자동 적용 */
@@ -1045,6 +1051,7 @@ void app_main(void)
     mod_runtime_init();
 
     ble_init();
+    mr_console_start();
 
 #ifdef CONFIG_ESP_TASK_WDT
     esp_task_wdt_add(NULL);
@@ -1110,7 +1117,13 @@ void app_main(void)
             s_change_ms = now - SAVE_DELAY;
         }
         web_poll();
-        if (s_freq_dirty && s_pending_steps == 0) {
+        if (s_main_redraw) {
+            s_main_redraw = false;
+            if ((s_hmi == HMI_TUNE || s_hmi == HMI_SEEK) && !anim_busy()) {
+                ui_draw_all(&s_ui);
+            }
+        }
+        if (s_freq_dirty && s_pending_steps == 0 && !anim_busy()) {
             s_freq_dirty = false;
             if (s_hmi == HMI_MENU) {
                 shell_draw();
@@ -1170,6 +1183,14 @@ void app_main(void)
             rds_poll(now);
         }
         mod_runtime_tick(now);
+        if (addons_take_done()) {
+            s_hmi = HMI_MENU;
+            shell_return();
+            display_flush();
+        }
+        if (s_hmi != HMI_LUA) {
+            addons_bg_tick(now);
+        }
         battery_poll(now);
         weather_poll();
 
@@ -1353,8 +1374,11 @@ void app_main(void)
         if (s_radio_draw_seq != s_overlay_seq && redraw_overlay_page()) {
             s_overlay_seq = s_radio_draw_seq;
         }
-        toast_redraw();
-        display_flush();
+        /* 애니메이션은 자기 프레임을 직접 flush 한다: 겹쳐 그리지 않는다 */
+        if (!anim_busy()) {
+            toast_redraw();
+            display_flush();
+        }
 
         if (s_hmi == HMI_TUNE || s_hmi == HMI_SEEK ||
             s_hmi == HMI_DECODE) {

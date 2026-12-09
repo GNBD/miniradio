@@ -26,6 +26,7 @@
 #include "storage.h"
 
 #include "display.h"
+#include "lang.h"
 #include "ui.h"
 #include "app.h"
 
@@ -91,11 +92,15 @@ void splash_progress(const char *label, int pct)
         display_fill_round_rect((int16_t)(x + 1), (int16_t)(y + 1),
                                 (uint16_t)fw, (uint16_t)(h - 2), 1, UI_ACC);
     }
-    if (label && label[0]) {
-        display_draw_text(UI_W / 2, (int16_t)(y + 9), label,
+    {
+        /* 단계 문구 대신 한 줄만: 언어팩이 있으면 그 언어로 */
+        const char *msg = tr("Loading...");
+        display_fill_rect(0, (int16_t)(y + 7), UI_W, 12, UI_BG);
+        display_draw_text(UI_W / 2, (int16_t)(y + 8), msg,
                           DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
                           DISPLAY_DATUM_TC);
     }
+    (void)label;
     display_flush();
 }
 

@@ -19,7 +19,7 @@
 #include "ui_exlu.h"
 #include "ui_runtime.h"
 
-#define EXLU_DIR "/littlefs/ui"
+#define EXLU_DIR "/flash/ui"
 #define EXLU_SUFFIX ".exlu"
 
 static const char *TAG = "exlu";
@@ -397,7 +397,7 @@ exlu_err_t exlu_save(const char *id, const exlu_t *e, bool overwrite)
     n = snprintf(txt + pos, need - pos, "\n#END\n");
     pos += (size_t)n;
 
-    const char *tmp = "/littlefs/ui/.exlu.tmp";
+    const char *tmp = "/flash/ui/.exlu.tmp";
     FILE *f = fopen(tmp, "wb");
     if (!f) {
         free(txt);
@@ -440,7 +440,7 @@ exlu_err_t exlu_store_raw(const char *id, const char *text, size_t len,
         }
     }
     mkdir(EXLU_DIR, 0777);
-    const char *tmp = "/littlefs/ui/.exlu.tmp";
+    const char *tmp = "/flash/ui/.exlu.tmp";
     FILE *f = fopen(tmp, "wb");
     if (!f) {
         return EXLU_ERR_LAYOUT;

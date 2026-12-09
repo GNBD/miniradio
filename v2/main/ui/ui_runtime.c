@@ -17,8 +17,8 @@
 
 #include "esp_log.h"
 
-#define UI_DIR    "/littlefs/ui"
-#define UI_ACTIVE "/littlefs/ui/active.txt"
+#define UI_DIR    "/flash/ui"
+#define UI_ACTIVE "/flash/ui/active.txt"
 
 static const char *TAG = "ui_rt";
 

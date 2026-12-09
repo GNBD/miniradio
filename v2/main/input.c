@@ -55,6 +55,10 @@
 #include "weather.h"
 #include "hmi.h"
 #include "ui_shell.h"
+#include "addons.h"
+#include "ui_files.h"
+#include "ui_addons.h"
+#include "ui_lang.h"
 
 static int freq_digit_count(void)
 {
@@ -183,6 +187,11 @@ void on_encoder(int d)
     if (d == 0) {
         return;
     }
+    /* 실행 중인 애드온이 입력을 가져간다 */
+    if (addons_capture_input()) {
+        addons_input(d > 0 ? ADDON_IN_RIGHT : ADDON_IN_LEFT);
+        return;
+    }
     /* 애니메이션 중이면 입력 즉시 중단하고 최종 화면으로 간다 */
     anim_cancel();
     uint32_t now = now_ms();
@@ -299,6 +308,24 @@ void on_encoder(int d)
     case HMI_MENU:
         s_nav_ms = now;
         shell_move(d);
+        break;
+    case HMI_FILES:
+        s_nav_ms = now;
+        files_move(d);
+        break;
+    case HMI_FILES_CONFIRM:
+        s_nav_ms = now;
+        files_confirm_move(d);
+        break;
+    case HMI_ADDONS:
+        s_nav_ms = now;
+        addons_move(d);
+        break;
+    case HMI_LANG:
+        s_nav_ms = now;
+        lang_move(d);
+        break;
+    case HMI_LUA:
         break;
     case HMI_SET:
         break;
@@ -418,6 +445,10 @@ void on_encoder(int d)
 
 void on_button(bool long_press)
 {
+    if (addons_capture_input()) {
+        addons_input(long_press ? ADDON_IN_LONG : ADDON_IN_CLICK);
+        return;
+    }
     uint32_t now = now_ms();
     /* HOLD 진행 링이 떠 있었어도 이제 버튼이 떨어졌으므로 화면을 그린다 */
     s_hold_ring = false;
@@ -513,6 +544,38 @@ void on_button(bool long_press)
     }
     if (s_hmi == HMI_ABOUT) {
         page_set();
+        return;
+    }
+    if (s_hmi == HMI_FILES) {
+        if (long_press) {
+            files_back();
+        } else {
+            files_press();
+        }
+        return;
+    }
+    if (s_hmi == HMI_FILES_CONFIRM) {
+        if (long_press) {
+            files_open(0);
+        } else {
+            files_confirm_ok();
+        }
+        return;
+    }
+    if (s_hmi == HMI_ADDONS) {
+        if (long_press) {
+            shell_return();
+        } else {
+            addons_press();
+        }
+        return;
+    }
+    if (s_hmi == HMI_LANG) {
+        if (long_press) {
+            shell_return();
+        } else {
+            lang_press();
+        }
         return;
     }
     if (s_hmi == HMI_EIBI_DL) {
@@ -692,29 +755,54 @@ void on_button(bool long_press)
         break;
     case HMI_ABOUT:
         break;
+    case HMI_FILES:
+    case HMI_FILES_CONFIRM:
+    case HMI_ADDONS:
+    case HMI_LANG:
+    case HMI_LUA:
+        break;
     }
 }
 
-static void draw_hold_indicator(float p)
+/* 0..360도 (5도 간격) sin/cos 테이블: {sin,-cos} * 1000 */
+static const int16_t HOLD_CIRCLE[73][2] = {
+    {0,-1000}, {87,-996}, {174,-985}, {259,-966}, {342,-940}, {423,-906},
+    {500,-866}, {574,-819}, {643,-766}, {707,-707}, {766,-643}, {819,-574},
+    {866,-500}, {906,-423}, {940,-342}, {966,-259}, {985,-174}, {996,-87},
+    {1000,0}, {996,87}, {985,174}, {966,259}, {940,342}, {906,423},
+    {866,500}, {819,574}, {766,643}, {707,707}, {643,766}, {574,819},
+    {500,866}, {423,906}, {342,940}, {259,966}, {174,985}, {87,996},
+    {0,1000}, {-87,996}, {-174,985}, {-259,966}, {-342,940}, {-423,906},
+    {-500,866}, {-574,819}, {-643,766}, {-707,707}, {-766,643}, {-819,574},
+    {-866,500}, {-906,423}, {-940,342}, {-966,259}, {-985,174}, {-996,87},
+    {-1000,0}, {-996,-87}, {-985,-174}, {-966,-259}, {-940,-342}, {-906,-423},
+    {-866,-500}, {-819,-574}, {-766,-643}, {-707,-707}, {-643,-766}, {-574,-819},
+    {-500,-866}, {-423,-906}, {-342,-940}, {-259,-966}, {-174,-985}, {-87,-996},
+    {0,-1000},
+};
+
+static void draw_hold_indicator(int pct)
 {
-    int cx = 160;
-    int cy = 85;
-    display_fill_round_rect((int16_t)(cx - 50), (int16_t)(cy - 25), 100, 50,
-                            12, UI_PANEL);
-    display_draw_round_rect((int16_t)(cx - 50), (int16_t)(cy - 25), 100, 50,
-                            12, UI_LINE);
-    display_draw_text((int16_t)cx, (int16_t)(cy - 14), "HOLD",
-                      DISPLAY_FONT_SMALL, UI_ACC_HI, UI_PANEL,
-                      DISPLAY_DATUM_TC);
-    int bw = 80;
-    int x = cx - bw / 2;
-    int y = cy + 8;
-    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)bw, 8, 4,
-                            UI_TRACK);
-    int fill = (int)((float)bw * p);
-    if (fill > 0) {
-        display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)fill, 8, 4,
-                                UI_ACC);
+    /* 화면을 가리지 않는 작은 도넛: 누른 시간만큼 시계방향으로 채운다 */
+    const int cx = UI_W / 2;
+    const int cy = 86;
+    const int r = 16;
+    if (pct < 0) { pct = 0; }
+    if (pct > 100) { pct = 100; }
+
+    /* 배경 링 */
+    for (int i = 0; i < (int)(sizeof(HOLD_CIRCLE) / sizeof(HOLD_CIRCLE[0])); ++i) {
+        int px = cx + (HOLD_CIRCLE[i][0] * r) / 1000;
+        int py = cy + (HOLD_CIRCLE[i][1] * r) / 1000;
+        display_fill_rect((int16_t)px, (int16_t)py, 2, 2, UI_TRACK);
+    }
+    /* 채워지는 호 (시계방향) */
+    int n = (int)(sizeof(HOLD_CIRCLE) / sizeof(HOLD_CIRCLE[0]));
+    int deg = (n * pct) / 100;
+    for (int i = 0; i < deg; ++i) {
+        int px = cx + (HOLD_CIRCLE[i][0] * r) / 1000;
+        int py = cy + (HOLD_CIRCLE[i][1] * r) / 1000;
+        display_fill_rect((int16_t)px, (int16_t)py, 3, 3, UI_ACC);
     }
     display_flush();
 }
@@ -765,10 +853,10 @@ void button_poll(uint32_t now)
                 if (!s_hold_ring) {
                     s_hold_ring = true;
                 }
-                float p = (float)(el - 120) / 680.0f;
-                if (p < 0.0f) { p = 0.0f; }
-                if (p > 1.0f) { p = 1.0f; }
-                draw_hold_indicator(p);
+                int pct = (int)((el - 120) * 100 / 680);
+                if (pct < 0) { pct = 0; }
+                if (pct > 100) { pct = 100; }
+                draw_hold_indicator(pct);
             }
         }
     }

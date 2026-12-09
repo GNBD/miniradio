@@ -197,9 +197,9 @@ void draw_status_right(const ui_state_t *s, int right)
     /* 오른쪽에서 왼쪽으로 배치: 배터리/아이콘/상태/Wi-Fi */
     int cursor = right - 6;
     if (show_icon) {
-        display_fill_rect((int16_t)(cursor - 28), 4, 28, 11, UI_BG);
-        battery_pill((int16_t)(right - 28), 4, &s->battery);
-        cursor = right - 28 - 6;
+        display_fill_rect((int16_t)(cursor - 30), 4, 30, 11, UI_BG);
+        battery_pill((int16_t)(right - 30), 4, &s->battery);
+        cursor = right - 30 - 6;
     }
     if (show_text) {
         int tw = display_text_width(txt, DISPLAY_FONT_TINY);

@@ -143,7 +143,6 @@ void do_save(void)
                  esp_err_to_name(e_rfg));
     }
     s_save_ms = now_ms();
-    s_ui.save_active = true;
     s_dirty = false;
     s_tune_save_pending = false;
 }
@@ -158,11 +157,15 @@ void save_flush(uint32_t now)
         /* Seek/ATS 진행 중에는 NVS 저장을 미룸 */
         return;
     }
-    if (!s_dirty || (now - s_change_ms) < SAVE_DELAY) {
+    if (!s_dirty) {
+        return;   /* 바뀐 게 없으면 절대 쓰지 않는다 */
+    }
+    bool quiet = (now - s_change_ms) >= SAVE_DELAY;      /* 입력이 멈춘 뒤 0.8 s */
+    bool periodic = (now - s_save_ms) >= SAVE_PERIOD;    /* 이어지는 변경은 15 s 마다 */
+    if (!quiet && !periodic) {
         return;
     }
     do_save();
-    ui_refresh_top();
 }
 
 /* ------------------------------------------------------ 설정 복원 */
@@ -184,8 +187,9 @@ void restore_settings(const storage_settings_t *cfg)
     s_brightness = (cfg->brightness <= 100) ? cfg->brightness : 100;
     s_auto_bright = (cfg->flags & 0x08) != 0;
     s_theme = (uint8_t)((cfg->flags >> 4) & 0x07);
-    if (s_theme > UI_THEME_CUSTOM) {
-        s_theme = 0;
+    /* 4개 테마만 남는다: 1=Black, 3=Light, 4=Dark, 5=Green (그 외는 Light) */
+    if (s_theme != 1 && s_theme != 3 && s_theme != 4 && s_theme != 5) {
+        s_theme = 3;
     }
     s_rds_on = (cfg->flags & 0x01) != 0;
     s_stereo_force = (cfg->flags & 0x02) != 0;

@@ -1,0 +1,27 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) miniradio Contributors
+ * Copyright (c) 2026 GNBD
+ *
+ * Files (/flash file manager) screens.
+ */
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void files_open(int mode);           /* 0 browse, 1 rename, 2 delete */
+void files_redraw(void);
+void files_move(int d);
+void files_press(void);
+void files_back(void);
+void files_confirm_move(int d);
+void files_confirm_ok(void);
+void files_open_keypad(int kind);    /* 0 new folder, 1 rename */
+void files_apply_name(const char *name);
+const char *files_dir(void);
+
+#ifdef __cplusplus
+}
+#endif

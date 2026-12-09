@@ -18,13 +18,14 @@
 #include "esp_crt_bundle.h"
 #include "esp_littlefs.h"
 #include "app.h"
+#include "flashfs.h"
 #include "net_bridge.h"
 
 static const char *TAG = "eibi";
 
-#define EIBI_DIR  "/littlefs"
-#define EIBI_BIN  "/littlefs/eibi.bin"
-#define EIBI_TMP  "/littlefs/eibi.tmp"
+#define EIBI_DIR  "/flash"
+#define EIBI_BIN  "/flash/eibi.bin"
+#define EIBI_TMP  "/flash/eibi.tmp"
 
 #define EIBI_FILE_VERSION 2u
 static const char EIBI_MAGIC[4] = {'E', 'I', 'B', 'I'};
@@ -46,30 +47,10 @@ static bool eibi_header_ok(FILE *f)
            h.rec_size == sizeof(eibi_rec_t);
 }
 
+/* /flash 는 flashfs(파일 관리자·애드온·언어팩)와 공유한다. */
 esp_err_t eibi_fs_mount(void)
 {
-    if (s_fs_mounted) {
-        return ESP_OK;
-    }
-    esp_vfs_littlefs_conf_t cfg = {
-        .base_path = EIBI_DIR,
-        .partition_label = "littlefs",
-        .format_if_mount_failed = true,
-        .dont_mount = false,
-    };
-    esp_err_t err = esp_vfs_littlefs_register(&cfg);
-    if (err == ESP_OK) {
-        s_fs_mounted = true;
-        ESP_LOGI(TAG, "LittleFS mounted");
-        size_t tot = 0, used = 0;
-        if (esp_littlefs_info("littlefs", &tot, &used) == ESP_OK) {
-            ESP_LOGI(TAG, "LittleFS total=%u used=%u", (unsigned)tot,
-                     (unsigned)used);
-        }
-    } else {
-        ESP_LOGW(TAG, "LittleFS mount failed: %s", esp_err_to_name(err));
-    }
-    return err;
+    return flashfs_mount();
 }
 
 bool eibi_available(void)

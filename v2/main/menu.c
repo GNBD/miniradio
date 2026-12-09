@@ -58,6 +58,28 @@
 #include "ble.h"
 #include "ui_shell.h"
 static bool s_opt_force_radio;
+
+/* ---- 테마 목록: Light / Dark / Black / Green (저장값은 예전 인덱스 유지) ---- */
+static const uint8_t THEME_IDS[5] = {3, 4, 2, 1, 5};
+static const char *const THEME_NAMES[5] = {"LIGHT", "DARK", "WHITE", "BLACK",
+                                           "GREEN"};
+#define THEME_COUNT 5
+
+static int theme_index_of(int theme)
+{
+    for (int i = 0; i < THEME_COUNT; ++i) {
+        if (THEME_IDS[i] == theme) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+static const char *theme_name_of(int theme)
+{
+    return THEME_NAMES[theme_index_of(theme)];
+}
+
 #define QUICK_ITEMS 4
 
 #define RMENU_MAX (RM_COUNT + 8)
@@ -339,12 +361,7 @@ void settings_build(void)
     snprintf(s_sbuf[ST_UNIT], sizeof(s_sbuf[ST_UNIT]), "%s",
              s_unit_mode ? "kHz" : "MHz");
     snprintf(s_sbuf[ST_THEME], sizeof(s_sbuf[ST_THEME]), "%s",
-             (s_theme == UI_THEME_CUSTOM)
-                 ? (ui_runtime_active_name()[0] ? ui_runtime_active_name()
-                                                : "CUSTOM UI")
-                 : (const char *[]){"LIGHT", "BLACK", "WHITE", "LIGHT", "DARK",
-                                    "GREEN"}
-                       [s_theme > 5 ? 0 : s_theme]);
+             theme_name_of(s_theme));
     snprintf(s_sbuf[ST_EIBI], sizeof(s_sbuf[ST_EIBI]), "%s",
              (s_eibi_state == 1) ? "BUSY"
              : eibi_available() ? "READY" : "NONE");
@@ -459,19 +476,8 @@ int opt_sel(int page, int item)
         case ST_SCREEN: return s_screen_sec;
         case ST_POWERSAVE: return s_power_save ? 0 : 1;
         case ST_UNIT:   return s_unit_mode;
-        case ST_THEME: {
-            if (s_theme != UI_THEME_CUSTOM) {
-                return (s_theme <= 5) ? s_theme : 0;
-            }
-            char names[32][UI_RUNTIME_NAME_MAX + 1];
-            int n = ui_runtime_list(names, 32);
-            for (int i = 0; i < n; ++i) {
-                if (strcmp(names[i], ui_runtime_active_name()) == 0) {
-                    return 6 + i;
-                }
-            }
-            return -1;
-        }
+        case ST_THEME:
+            return theme_index_of(s_theme);
         case ST_SLEEP:  return s_sleep_min;
         }
     }
@@ -684,18 +690,8 @@ void options_open(int page, int item)
             s_opt.title = "FREQ UNIT";
             break;
         case ST_THEME:
-            opt_label(n++, "LIGHT");
-            opt_label(n++, "BLACK");
-            opt_label(n++, "WHITE");
-            opt_label(n++, "LIGHT");
-            opt_label(n++, "DARK");
-            opt_label(n++, "GREEN");
-            {
-                char names[32][UI_RUNTIME_NAME_MAX + 1];
-                int un = ui_runtime_list(names, 32);
-                for (int i = 0; i < un && n < UI_OPT_MAX; ++i) {
-                    opt_label(n++, names[i]);
-                }
+            for (int i = 0; i < THEME_COUNT; ++i) {
+                opt_label(n++, THEME_NAMES[i]);
             }
             s_opt.title = "THEME";
             live = false;
@@ -992,22 +988,15 @@ void opt_apply(int page, int item, int idx)
             ui_refresh_top();
             break;
         case ST_THEME:
-            if (idx >= 6) {
-                char names[32][UI_RUNTIME_NAME_MAX + 1];
-                int un = ui_runtime_list(names, 32);
-                int fi = idx - 6;
-                if (fi >= 0 && fi < un && ui_runtime_activate(names[fi])) {
-                    s_theme = UI_THEME_CUSTOM;
-                    ui_runtime_apply_theme();
-                    s_opt_force_radio = true;
-                } else {
-                    s_theme = 0;
-                    ui_runtime_disable();
-                    ui_theme_set(0);
-                    s_opt_force_radio = true;
+            if (1) {
+                if (idx < 0) {
+                    idx = 0;
                 }
-            } else {
-                s_theme = (uint8_t)(idx < 0 ? 0 : idx);
+                if (idx >= THEME_COUNT) {
+                    idx = THEME_COUNT - 1;
+                }
+                ui_runtime_disable();
+                s_theme = THEME_IDS[idx];
                 ui_runtime_disable();
                 ui_theme_set(s_theme);
                 s_opt_force_radio = true;

@@ -33,7 +33,8 @@ extern "C" {
 #define LIST_IDLE_MS       300000
 #define OPT_TIMEOUT        20000
 #define TOAST_TIME         2000
-#define SAVE_DELAY         2000
+#define SAVE_DELAY         800   /* 마지막 입력 후 0.8초 */
+#define SAVE_PERIOD        15000 /* 변경이 이어져도 15초에 1회 */
 #define SEEK_TIMEOUT       600000
 #define RSQ_PERIOD         250
 #define RDS_PERIOD         100
@@ -94,7 +95,8 @@ typedef enum {
     HMI_KEYPAD, HMI_TIMESET, HMI_FAV, HMI_ATS_LIST, HMI_EIBI,
     HMI_EIBI_DL, HMI_EIBI_CONFIRM, HMI_EIBI_VIEW, HMI_SPLASH, HMI_ABOUT,
     HMI_BLE_RST_CONFIRM,
-    HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT
+    HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT,
+    HMI_FILES, HMI_FILES_CONFIRM, HMI_ADDONS, HMI_LANG, HMI_LUA
 } hmi_t;
 
 /* 퀵 메뉴 동작 */
@@ -306,6 +308,7 @@ extern uint32_t s_sw_wait_until;
 extern int32_t  s_pending_steps;
 extern uint32_t s_last_tune_ms;
 extern bool     s_freq_dirty;
+extern volatile bool s_main_redraw;   /* 원격 제어 후 메인 화면 전체 갱신 */
 
 extern ats_state_t s_ats;
 extern uint32_t    s_ats_ms;

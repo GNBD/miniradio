@@ -246,6 +246,11 @@ void ui_refresh_top(void)
     switch (s_hmi) {
     case HMI_TUNE:
     case HMI_SEEK:
+        /* 원격/웹 제어: 상태줄 + 상단 5개 알약 + 하단 스트립까지 즉시 갱신 */
+        ui_draw_header(&s_ui);
+        ui_draw_band_meta(&s_ui);
+        ui_draw_status(&s_ui);
+        break;
     case HMI_DECODE:
     case HMI_FAV:
     case HMI_ATS_LIST:

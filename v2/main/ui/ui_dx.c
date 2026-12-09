@@ -131,7 +131,8 @@ static void hero_tile(int x, int y, const char *label, const char *value,
         display_draw_round_rect((int16_t)x, (int16_t)y, CHIP_W, CHIP_H, 10,
                                 UI_ACC);
     }
-    display_draw_text((int16_t)(x + CHIP_W / 2), (int16_t)(y + 6), label,
+    /* 라벨과 값이 겹치지 않게: 라벨 2..9, 값 10..25 (칩 높이 26) */
+    display_draw_text((int16_t)(x + CHIP_W / 2), (int16_t)(y + 2), label,
                       DISPLAY_FONT_TINY, UI_MUTED, fill, DISPLAY_DATUM_TC);
     char v[14];
     fit_text(v, sizeof(v), value, DISPLAY_FONT_SMALL, CHIP_W - 4);

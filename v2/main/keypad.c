@@ -54,6 +54,7 @@
 #include "decode.h"
 #include "weather.h"
 #include "hmi.h"
+#include "ui_files.h"
 
 
 void open_keypad(const char *ssid)
@@ -131,6 +132,20 @@ void keypad_act(void)
             s_kp.text[s_kp.len] = '\0';
         }
     } else if (idx == UI_KEY_OK) {
+        if (s_kp_mode == KP_MODE_FILE_NAME) {
+            char t[UI_KEY_TEXT_MAX];
+            snprintf(t, sizeof(t), "%s", s_kp.text);
+            char *p = t;
+            while (*p == ' ') {
+                ++p;
+            }
+            char *e = p + strlen(p);
+            while (e > p && e[-1] == ' ') {
+                *--e = '\0';
+            }
+            files_apply_name(p);
+            return;
+        }
         if (s_kp_mode == KP_MODE_WEATHER) {
             char loc[UI_KEY_TEXT_MAX];
             snprintf(loc, sizeof(loc), "%s", s_kp.text);

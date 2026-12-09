@@ -76,7 +76,7 @@ void web_cmd_execute(const web_cmd_t *c)
             }
             s_freq_dirty = true;
             mark_change();
-            page_radio();
+            s_main_redraw = true;
         }
         break;
 
@@ -91,7 +91,7 @@ void web_cmd_execute(const web_cmd_t *c)
         }
         s_freq_dirty = true;
         mark_change();
-        page_radio();
+        s_main_redraw = true;
         break;
 
     case WEB_CMD_VOLUME: {
@@ -111,7 +111,7 @@ void web_cmd_execute(const web_cmd_t *c)
 
     case WEB_CMD_BAND:
         set_band(c->a);
-        page_radio();
+        s_main_redraw = true;
         break;
 
     case WEB_CMD_MODE: {
@@ -130,14 +130,14 @@ void web_cmd_execute(const web_cmd_t *c)
             radio_apply();
             mark_change();
             s_freq_dirty = true;
-            page_radio();
+            s_main_redraw = true;
         }
     } break;
 
     case WEB_CMD_PRESET_TUNE:
         if (c->a >= 0 && c->a < s_presets.count) {
             tune_entry(&s_presets.slot[c->a]);
-            page_radio();
+            s_main_redraw = true;
         }
         break;
 
@@ -260,7 +260,7 @@ void web_cmd_execute(const web_cmd_t *c)
         }
         opt_apply(HMI_MENU, c->a, c->b);
         if (c->a != RM_ATS) {
-            page_radio();
+            s_main_redraw = true;
         }
         break;
 

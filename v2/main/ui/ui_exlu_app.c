@@ -42,7 +42,7 @@ static char s_boot_id[EXLU_NAME_MAX];
 
 static void boot_path(char *out, size_t n)
 {
-    snprintf(out, n, "/littlefs/ui/boot_app.txt");
+    snprintf(out, n, "/flash/ui/boot_app.txt");
 }
 
 void exlu_set_boot_id(const char *id)

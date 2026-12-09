@@ -28,6 +28,7 @@
 #include "esp_heap_caps.h"
 
 #include "display.h"
+#include "krfont.h"
 #include "lgfx/utility/lgfx_qrcode.h"
 
 static const char *TAG = "display";
@@ -586,6 +587,102 @@ static lgfx::textdatum_t datum_of(display_datum_t datum)
     return lgfx::TL_DATUM;
 }
 
+/* UTF-8 mixed text: ASCII keeps the device font, Hangul uses the 16x16
+   bitmap cells, anything else becomes a hollow box. */
+static bool text_has_wide(const char *text)
+{
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if (*p >= 0x80) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint16_t mixed_width(lgfx::LovyanGFX *c, const char *text)
+{
+    uint16_t w = 0;
+    char one[2] = {0, 0};
+    while (*text) {
+        int len = 1;
+        uint32_t cp = krfont_utf8_next(text, &len);
+        if (cp < 0x80) {
+            one[0] = (char)cp;
+            w = (uint16_t)(w + c->textWidth(one));
+        } else {
+            w = (uint16_t)(w + KRFONT_W);
+        }
+        text += len;
+    }
+    return w;
+}
+
+static uint16_t draw_mixed(int16_t x, int16_t y, const char *text,
+                           display_font_t font, uint16_t fg, uint16_t bg,
+                           display_datum_t datum)
+{
+    lgfx::LovyanGFX *c = canvas();
+    c->setFont(font_of(font));
+    uint16_t w = mixed_width(c, text);
+    int16_t fh = (int16_t)c->fontHeight();
+    int16_t th = (fh > KRFONT_H) ? fh : KRFONT_H;
+
+    int16_t tx = x, ty = y;
+    switch (datum) {
+    case DISPLAY_DATUM_TC: tx = (int16_t)(x - w / 2); ty = y; break;
+    case DISPLAY_DATUM_TR: tx = (int16_t)(x - w);     ty = y; break;
+    case DISPLAY_DATUM_ML: tx = x;          ty = (int16_t)(y - th / 2); break;
+    case DISPLAY_DATUM_MC: tx = (int16_t)(x - w / 2); ty = (int16_t)(y - th / 2); break;
+    case DISPLAY_DATUM_MR: tx = (int16_t)(x - w);     ty = (int16_t)(y - th / 2); break;
+    case DISPLAY_DATUM_BL: tx = x;          ty = (int16_t)(y - th); break;
+    case DISPLAY_DATUM_BC: tx = (int16_t)(x - w / 2); ty = (int16_t)(y - th); break;
+    case DISPLAY_DATUM_BR: tx = (int16_t)(x - w);     ty = (int16_t)(y - th); break;
+    case DISPLAY_DATUM_TL: break;
+    }
+
+    c->setTextDatum(lgfx::TL_DATUM);
+    c->setTextColor(fg, bg);
+    int16_t cx = tx;
+    int16_t gy = (int16_t)(ty + (th - KRFONT_H) / 2);
+    char one[2] = {0, 0};
+    while (*text) {
+        int len = 1;
+        uint32_t cp = krfont_utf8_next(text, &len);
+        if (cp < 0x80) {
+            one[0] = (char)cp;
+            c->drawString(one, cx, ty);
+            cx = (int16_t)(cx + c->textWidth(one));
+        } else {
+            const uint8_t *g = krfont16_glyph(cp);
+            for (int row = 0; row < KRFONT_H; ++row) {
+                if (!g) {
+                    /* unknown glyph: hollow box */
+                    bool edge = row == 0 || row == KRFONT_H - 1;
+                    for (int col = 0; col < KRFONT_W; ++col) {
+                        bool on = edge || col == 0 || col == KRFONT_W - 1;
+                        c->drawPixel((int16_t)(cx + col),
+                                     (int16_t)(gy + row), on ? fg : bg);
+                    }
+                    continue;
+                }
+                uint16_t bits = (uint16_t)((g[row * 2] << 8) | g[row * 2 + 1]);
+                for (int col = 0; col < KRFONT_W; ++col) {
+                    bool on = (bits & (1u << (15 - col))) != 0;
+                    c->drawPixel((int16_t)(cx + col),
+                                 (int16_t)(gy + row), on ? fg : bg);
+                    if (on && col < KRFONT_W - 1) {
+                        c->drawPixel((int16_t)(cx + col + 1),
+                                     (int16_t)(gy + row), fg);
+                    }
+                }
+            }
+            cx = (int16_t)(cx + KRFONT_W);
+        }
+        text += len;
+    }
+    return w;
+}
+
 uint16_t display_draw_text(int16_t x, int16_t y, const char *text,
                            display_font_t font, uint16_t fg, uint16_t bg,
                            display_datum_t datum)
@@ -596,12 +693,36 @@ uint16_t display_draw_text(int16_t x, int16_t y, const char *text,
     if (!s_inited) {
         return 0;
     }
+    if (text_has_wide(text)) {
+        uint16_t w = draw_mixed(x, y, text, font, fg, bg, datum);
+        /* 같은 근사 영역을 dirty 로 표시 */
+        int16_t tx = x, ty = y;
+        int16_t fh = (int16_t)display_font_height(font);
+        int16_t th = (fh > KRFONT_H) ? fh : KRFONT_H;
+        switch (datum) {
+        case DISPLAY_DATUM_TC: tx = (int16_t)(x - w / 2); ty = y; break;
+        case DISPLAY_DATUM_TR: tx = (int16_t)(x - w);     ty = y; break;
+        case DISPLAY_DATUM_ML: tx = x;          ty = (int16_t)(y - th / 2); break;
+        case DISPLAY_DATUM_MC: tx = (int16_t)(x - w / 2); ty = (int16_t)(y - th / 2); break;
+        case DISPLAY_DATUM_MR: tx = (int16_t)(x - w);     ty = (int16_t)(y - th / 2); break;
+        case DISPLAY_DATUM_BL: tx = x;          ty = (int16_t)(y - th); break;
+        case DISPLAY_DATUM_BC: tx = (int16_t)(x - w / 2); ty = (int16_t)(y - th); break;
+        case DISPLAY_DATUM_BR: tx = (int16_t)(x - w);     ty = (int16_t)(y - th); break;
+        case DISPLAY_DATUM_TL: break;
+        }
+        display_mark_dirty(tx, ty, w, (uint16_t)th);
+        return w;
+    }
     lgfx::LovyanGFX *c = canvas();
     const lgfx::IFont *f = font_of(font);
     c->setFont(f);
     c->setTextColor(fg, bg);
     c->setTextDatum(datum_of(datum));
     c->drawString(text, x, y);
+    /* 살짝 더 굵게: 오른쪽으로 1px 겹쳐 한 번 더 (투명 배경) */
+    c->setTextColor(fg);
+    c->drawString(text, (int16_t)(x + 1), y);
+    c->setTextColor(fg, bg);
     uint16_t w = (uint16_t)c->textWidth(text);
     int16_t th = (int16_t)c->fontHeight();
     /* 대략적인 텍스트 영역 dirty 표시 */
@@ -631,6 +752,9 @@ uint16_t display_text_width(const char *text, display_font_t font)
     }
     lgfx::LovyanGFX *c = canvas();
     c->setFont(font_of(font));
+    if (text_has_wide(text)) {
+        return mixed_width(c, text);
+    }
     return (uint16_t)c->textWidth(text);
 }
 

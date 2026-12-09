@@ -89,7 +89,7 @@ const char *exlu_strerror(exlu_err_t err);
 void exlu_free(exlu_t *e);
 exlu_err_t exlu_parse(const char *text, size_t len, exlu_t *out);
 
-/* littlefs: /littlefs/ui/<id>.exlu */
+/* littlefs: /flash/ui/<id>.exlu */
 exlu_err_t exlu_load(const char *id, exlu_t *out);
 exlu_err_t exlu_save(const char *id, const exlu_t *e, bool overwrite);
 /* 검증만 수행하고 원문을 그대로 저장/읽기 (알 수 없는 섹션 보존) */
