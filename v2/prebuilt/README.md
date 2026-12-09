@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,221,216 | `3b73cae9d0114736853edcfde551b84469815ab24527edbd8c3c87f3f87f7063` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,155,680 | `a15b148fe5b88b14440f9e56e3b682d911ac6740e07a3bea861c4e87f04ac5b3` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,221,248 | `f7dc902fce4b8bd882b2c7f790c35b3539aa7a644fd147520b5f198404e94bce` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,155,712 | `f22c10d487810ef7b2490cfdd3fc927e6c232fbf6e3f18bb2ef4b2a10e6734c0` |
 | `bootloader.bin` | `0x0` | 22,496 | `4815d2f25602af8cfbb531c5333ce574822f334e43eb94fcdb1abbdcf4afeb6d` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 

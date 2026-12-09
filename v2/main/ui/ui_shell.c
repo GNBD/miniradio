@@ -302,6 +302,13 @@ void anim_tick(uint32_t now)
     if (s_anim_kind == ANIM_NONE) {
         return;
     }
+    /* 메뉴 슬라이드는 설정 화면(HMI_MENU) 전용이다. 그 사이에 다른 화면이
+       열렸다면 프레임을 그리지 말고 즉시 끝낸다(아니면 새 화면 위에 메뉴가
+       다시 그려진다). */
+    if (s_hmi != HMI_MENU) {
+        anim_cancel();
+        return;
+    }
     if ((uint32_t)(now - s_anim_t0) < ANIM_FRAME_MS) {
         return;
     }
