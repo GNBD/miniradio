@@ -56,7 +56,7 @@ enum {
     SH_RADIO,     /* 목록 맨 아래: 라디오 화면으로 */
 };
 
-enum { REQ_ANY = 0, REQ_FM, REQ_AM, REQ_SSB };
+enum { REQ_ANY = 0, REQ_FM, REQ_AM, REQ_SSB, REQ_AMSSB };
 
 enum {
     TG_RDS = 0, TG_STEREO, TG_DEEMPH, TG_LINEFLT,
@@ -115,8 +115,8 @@ static const sh_entry_t R_TUNE[] = {
 static const sh_entry_t R_AUDIO[] = {
     ITEM("Volume",    "Speaker level",  SH_VOL, 0),
     ITEM("AGC",       "Automatic gain", SH_OPT, RM_AGC),
-    ITEMR("AVC",      "AM/SSB max gain", SH_OPT, RM_AVC, REQ_AM),
-    ITEMR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AM),
+    ITEMR("AVC",      "AM/SSB max gain", SH_OPT, RM_AVC, REQ_AMSSB),
+    ITEMR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AMSSB),
     ITEMR("Line filter", "AM audio filter", SH_TGL, TG_LINEFLT, REQ_AM),
     ITEMR("Hi-Cut",   "FM high cut",   SH_OPT, RM_HICUT, REQ_FM),
     ITEM("Squelch",   "RSSI / SNR mute", SH_OPT, RM_SQUELCH),
@@ -321,6 +321,7 @@ static bool entry_visible(const sh_entry_t *e)
     case REQ_FM:  return s_ui.mode == RADIO_MODE_FM;
     case REQ_AM:  return s_ui.mode == RADIO_MODE_AM;
     case REQ_SSB: return band_is_ssb(s_ui.mode);
+    case REQ_AMSSB: return s_ui.mode == RADIO_MODE_AM || band_is_ssb(s_ui.mode);
     default:      return true;
     }
 }
