@@ -27,6 +27,7 @@
 #include "app.h"
 #include "ui_web.h"
 #include "display.h"
+#include "flashfs.h"
 
 /* HTTP handlers run sequentially in one task, so share a single page buffer. */
 static char page[40960];
@@ -524,6 +525,31 @@ int web_nav(char *dst, size_t n, int active)
 bool web_authorized(httpd_req_t *req);
 esp_err_t web_require_auth(httpd_req_t *req);
 
+static esp_err_t serve_flash_file(httpd_req_t *req, const char *rel,
+                                  const char *ctype)
+{
+    char full[176];
+    if (!flashfs_path(rel, full, sizeof(full))) {
+        return ESP_FAIL;
+    }
+    FILE *f = fopen(full, "rb");
+    if (!f) {
+        return ESP_FAIL;
+    }
+    httpd_resp_set_type(req, ctype);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    char buf[1024];
+    size_t n = 0;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) {
+            break;
+        }
+    }
+    fclose(f);
+    httpd_resp_send_chunk(req, NULL, 0);
+    return ESP_OK;
+}
+
 esp_err_t http_root_handler(httpd_req_t *req)
 {
     if (!s_setup_done) {
@@ -533,6 +559,13 @@ esp_err_t http_root_handler(httpd_req_t *req)
     }
     if (!web_authorized(req)) {
         return web_require_auth(req);
+    }
+    /* 업로드한 /flash/web/index.html 이 있으면 기본 페이지 대신 서빙 */
+    if (flashfs_ready() && flashfs_size("web/index.html") >= 0) {
+        if (serve_flash_file(req, "web/index.html",
+                             "text/html; charset=utf-8") == ESP_OK) {
+            return ESP_OK;
+        }
     }
     int n = snprintf(page, sizeof(page),
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
@@ -555,6 +588,10 @@ esp_err_t http_root_handler(httpd_req_t *req)
         "<b>Web UI</b><span>Radio control, presets and settings</span></a>"
         "<a class='btn primary' style='width:100%%;margin-top:12px'"
         " href='/radio'>Open Web UI</a></section>"
+        "<section class='card'><a class='choose' href='/files'>"
+        "<b>Files</b><span>Upload, download and delete in /flash</span></a>"
+        "<a class='btn' style='width:100%%;margin-top:12px'"
+        " href='/files'>Open Files</a></section>"
         "<section class='card'><a class='choose' href='/ui/'>"
         "<b>UI Editor</b><span>Edit the 320x170 screen layout</span></a>"
         "<a class='btn' style='width:100%%;margin-top:12px'"
@@ -587,6 +624,13 @@ esp_err_t http_docs_handler(httpd_req_t *req)
     }
     if (!web_authorized(req)) {
         return web_require_auth(req);
+    }
+    /* 업로드한 /flash/web/index.html 이 있으면 기본 페이지 대신 서빙 */
+    if (flashfs_ready() && flashfs_size("web/index.html") >= 0) {
+        if (serve_flash_file(req, "web/index.html",
+                             "text/html; charset=utf-8") == ESP_OK) {
+            return ESP_OK;
+        }
     }
     int n = snprintf(page, sizeof(page),
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
@@ -2494,6 +2538,299 @@ esp_err_t http_settings_handler(httpd_req_t *req)
     return httpd_resp_send(req, page, n);
 }
 
+
+/* ------------------------------------------------------------ /flash 파일 */
+
+static const char *ctype_of(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    if (!dot) {
+        return "application/octet-stream";
+    }
+    if (!strcasecmp(dot, ".html") || !strcasecmp(dot, ".htm")) {
+        return "text/html; charset=utf-8";
+    }
+    if (!strcasecmp(dot, ".css")) {
+        return "text/css; charset=utf-8";
+    }
+    if (!strcasecmp(dot, ".js")) {
+        return "application/javascript; charset=utf-8";
+    }
+    if (!strcasecmp(dot, ".json")) {
+        return "application/json";
+    }
+    if (!strcasecmp(dot, ".png")) {
+        return "image/png";
+    }
+    if (!strcasecmp(dot, ".lua") || !strcasecmp(dot, ".txt") ||
+        !strcasecmp(dot, ".md")) {
+        return "text/plain; charset=utf-8";
+    }
+    return "application/octet-stream";
+}
+
+/* ?path= 값을 /flash 기준 상대 경로로 */
+static bool files_query_path(httpd_req_t *req, char *out, size_t n)
+{
+    char q[200];
+    char val[160];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK) {
+        return false;
+    }
+    if (httpd_query_key_value(q, "path", val, sizeof(val)) != ESP_OK) {
+        return false;
+    }
+    url_decode(val);
+    return flashfs_path(val, out, n);
+}
+
+static esp_err_t http_files_api_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char full[176];
+    if (!files_query_path(req, full, sizeof(full))) {
+        snprintf(full, sizeof(full), "/flash");
+    }
+    if (flashfs_size(full) >= 0) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"not a folder\"}");
+    }
+    static flashfs_entry_t list[FLASHFS_MAX_ENTRIES];
+    char rel[160];
+    snprintf(rel, sizeof(rel), "%s", full[6] ? full + 6 : "");
+    if (rel[0] == '\0') {
+        snprintf(rel, sizeof(rel), "/");
+    }
+    int n = flashfs_list(rel, list, FLASHFS_MAX_ENTRIES);
+    size_t o = 0;
+    o += (size_t)snprintf(page + o, sizeof(page) - o,
+                          "{\"ok\":true,\"path\":\"%s\",\"files\":[", full);
+    for (int i = 0; i < n && o < sizeof(page) - 200; ++i) {
+        o += (size_t)snprintf(page + o, sizeof(page) - o,
+                              "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%u}",
+                              i ? "," : "", list[i].name,
+                              list[i].dir ? "true" : "false",
+                              (unsigned)list[i].size);
+    }
+    o += (size_t)snprintf(page + o, sizeof(page) - o, "]}");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, page, o);
+}
+
+/* 업로드: 본문을 받는 대로 LittleFS 에 스트리밍한다. */
+static esp_err_t http_files_upload_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char full[176];
+    if (!files_query_path(req, full, sizeof(full))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    if (req->content_len <= 0 || req->content_len > 256 * 1024) {
+        httpd_resp_set_status(req, "413 Payload Too Large");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"size\"}");
+    }
+    FILE *f = fopen(full, "wb");
+    if (!f) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"open\"}");
+    }
+    char buf[1024];
+    int left = req->content_len;
+    bool ok = true;
+    while (left > 0) {
+        int want = left > (int)sizeof(buf) ? (int)sizeof(buf) : left;
+        int got = httpd_req_recv(req, buf, want);
+        if (got <= 0) {
+            if (got == HTTPD_SOCK_ERR_TIMEOUT) {
+                continue;
+            }
+            ok = false;
+            break;
+        }
+        if (fwrite(buf, 1, (size_t)got, f) != (size_t)got) {
+            ok = false;
+            break;
+        }
+        left -= got;
+    }
+    fclose(f);
+    if (!ok) {
+        remove(full);
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"write\"}");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t http_files_download_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char full[176];
+    if (!files_query_path(req, full, sizeof(full))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "path");
+    }
+    FILE *f = fopen(full, "rb");
+    if (!f) {
+        httpd_resp_set_status(req, "404 Not Found");
+        return httpd_resp_sendstr(req, "not found");
+    }
+    const char *base = strrchr(full, '/');
+    base = base ? base + 1 : full;
+    httpd_resp_set_type(req, ctype_of(base));
+    char disp[220];
+    snprintf(disp, sizeof(disp), "attachment; filename=\"%s\"", base);
+    httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    char buf[1024];
+    size_t n = 0;
+    esp_err_t err = ESP_OK;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        err = httpd_resp_send_chunk(req, buf, n);
+        if (err != ESP_OK) {
+            break;
+        }
+    }
+    fclose(f);
+    httpd_resp_send_chunk(req, NULL, 0);
+    return err;
+}
+
+static esp_err_t http_files_delete_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char full[176];
+    char rel[160];
+    if (!files_query_path(req, full, sizeof(full))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    snprintf(rel, sizeof(rel), "%s", full[6] ? full + 6 : "");
+    if (rel[0] == '\0' || !flashfs_remove(rel)) {
+        httpd_resp_set_status(req, "404 Not Found");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"remove\"}");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+/* /flash/web/ 정적 파일: 업로드한 UI 로 기본 페이지를 대체한다. */
+static esp_err_t http_flashweb_handler(httpd_req_t *req)
+{
+    char rel[160];
+    snprintf(rel, sizeof(rel), "web%s", req->uri + 4);
+    char full[176];
+    if (!flashfs_path(rel, full, sizeof(full))) {
+        httpd_resp_send_404(req);
+        return ESP_OK;
+    }
+    if (flashfs_size(rel) < 0) {
+        httpd_resp_send_404(req);
+        return ESP_OK;
+    }
+    FILE *f = fopen(full, "rb");
+    if (!f) {
+        httpd_resp_send_404(req);
+        return ESP_OK;
+    }
+    const char *base = strrchr(full, '/');
+    httpd_resp_set_type(req, ctype_of(base ? base + 1 : full));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    char buf[1024];
+    size_t n = 0;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) {
+            break;
+        }
+    }
+    fclose(f);
+    httpd_resp_send_chunk(req, NULL, 0);
+    return ESP_OK;
+}
+
+/* /files — 업로드·목록·내려받기·삭제 (LittleFS /flash) */
+static esp_err_t http_files_page_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    static const char body[] =
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Files - Mini Radio</title><style>"
+        "body{font-family:system-ui,-apple-system,sans-serif;margin:0;"
+        "background:#eef1f7;color:#111}"
+        ".wrap{max-width:640px;margin:0 auto;padding:16px}"
+        "h1{font-size:20px;margin:8px 0 16px}"
+        ".card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;"
+        "box-shadow:0 1px 3px rgba(0,0,0,.08)}"
+        "table{width:100%;border-collapse:collapse;font-size:14px}"
+        "td{padding:7px 4px;border-bottom:1px solid #eee}"
+        "td.s{color:#888;text-align:right;white-space:nowrap}"
+        "a.btn,button{border:0;border-radius:9px;padding:7px 12px;font-size:13px;"
+        "background:#0a84ff;color:#fff;text-decoration:none;cursor:pointer}"
+        "button.del{background:#ff453a}"
+        "input[type=file]{font-size:13px}"
+        ".msg{font-size:13px;color:#555;margin-top:8px}"
+        ".nav{display:flex;gap:8px;margin-bottom:14px;font-size:13px}"
+        ".nav a{color:#0a84ff;text-decoration:none}"
+        "</style></head><body><div class='wrap'>"
+        "<div class='nav'><a href='/'>Hub</a><a href='/radio'>Radio</a>"
+        "<a href='/presets'>Presets</a><a href='/settings'>Settings</a>"
+        "<a href='/info'>Info</a></div>"
+        "<h1>Files <small style='font-size:12px;color:#888'>/flash</small></h1>"
+        "<div class='card'><div id='up'>Upload</div>"
+        "<input type='file' id='f'><button onclick='up()'>Upload</button>"
+        "<div class='msg' id='m'></div></div>"
+        "<div class='card'><div id='cur'>/flash</div><table id='t'></table></div>"
+        "<script>const P=new URLSearchParams(location.search);"
+        "let cur=P.get('path')||'/flash';"
+        "async function load(){const r=await fetch('/api/files?path='+"
+        "encodeURIComponent(cur));const j=await r.json();"
+        "document.getElementById('cur').textContent=j.path;const t="
+        "document.getElementById('t');t.innerHTML='';"
+        "if(cur!=='/flash'){const tr=document.createElement('tr');"
+        "tr.innerHTML='<td><a href=\"?path='+encodeURIComponent(cur.replace("
+        "/\\/[^\\/]+$/,''))+'\">..</a></td><td></td><td></td>';t.append(tr);}"
+        "(j.files||[]).forEach(f=>{const tr=document.createElement('tr');"
+        "const q=encodeURIComponent(j.path.replace(/\\/$/,'')+'/'+f.name);"
+        "if(f.dir){tr.innerHTML='<td><a href=\"?path='+q+'\">'+f.name+'/</a></td>'"
+        "+'<td class=s></td><td></td>';}else{"
+        "tr.innerHTML='<td>'+f.name+'</td><td class=s>'+(f.size)+' B</td>'"
+        "+'<td style=\"text-align:right\"><a class=btn href=\"/api/files/download"
+        "?path='+q+'\">Get</a> <button class=del onclick=\"del(\\''+q+'\\')\">"
+        "Del</button></td>';}t.append(tr);});}"
+        "async function up(){const f=document.getElementById('f').files[0];"
+        "if(!f)return;const m=document.getElementById('m');m.textContent="
+        "'uploading...';const dir=cur.endsWith('/')?cur:cur+'/';"
+        "const r=await fetch('/api/files/upload?path='+encodeURIComponent(dir+"
+        "f.name),{method:'POST',body:f});m.textContent=r.ok?'done':'failed';"
+        "load();}"
+        "async function del(q){if(!confirm('Delete?'))return;"
+        "await fetch('/api/files?path='+q,{method:'DELETE'});load();}"
+        "load();</script></div></body></html>";
+    char *out = (char *)malloc(sizeof(body) + 64);
+    if (!out) {
+        return httpd_resp_send_500(req);
+    }
+    int n = snprintf(out, sizeof(body) + 64, "%s", body);
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, out, n);
+    free(out);
+    return err;
+}
+
 void http_start(void)
 {
     if (s_http) {
@@ -2625,11 +2962,53 @@ void http_start(void)
         .handler = http_licenses_handler,
         .user_ctx = NULL,
     };
+    httpd_uri_t files_page = {
+        .uri = "/files",
+        .method = HTTP_GET,
+        .handler = http_files_page_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t files_api = {
+        .uri = "/api/files",
+        .method = HTTP_GET,
+        .handler = http_files_api_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t files_up = {
+        .uri = "/api/files/upload",
+        .method = HTTP_POST,
+        .handler = http_files_upload_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t files_dl = {
+        .uri = "/api/files/download",
+        .method = HTTP_GET,
+        .handler = http_files_download_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t files_del = {
+        .uri = "/api/files",
+        .method = HTTP_DELETE,
+        .handler = http_files_delete_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t flashweb = {
+        .uri = "/web/*",
+        .method = HTTP_GET,
+        .handler = http_flashweb_handler,
+        .user_ctx = NULL,
+    };
     httpd_register_uri_handler(s_http, &webauth);
     httpd_register_uri_handler(s_http, &shot);
     httpd_register_uri_handler(s_http, &setup);
     httpd_register_uri_handler(s_http, &setup_api);
     httpd_register_uri_handler(s_http, &licenses);
+    httpd_register_uri_handler(s_http, &files_page);
+    httpd_register_uri_handler(s_http, &files_api);
+    httpd_register_uri_handler(s_http, &files_up);
+    httpd_register_uri_handler(s_http, &files_dl);
+    httpd_register_uri_handler(s_http, &files_del);
+    httpd_register_uri_handler(s_http, &flashweb);
     httpd_register_uri_handler(s_http, &root);
     httpd_register_uri_handler(s_http, &docs);
     httpd_register_uri_handler(s_http, &radio);

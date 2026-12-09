@@ -262,7 +262,7 @@ static bool setup_keypad(const char *ssid, char *out, size_t n)
 static void setup_scan_wait(void)
 {
     ui_draw_wifi_scanning(0);
-    setup_progress_bottom(3, 5);
+    setup_progress_bottom(3, 6);
     display_flush();
     wifi_scan_start();
     uint32_t t0 = now_ms();
@@ -273,7 +273,7 @@ static void setup_scan_wait(void)
         if (nd != dots) {
             dots = nd;
             ui_draw_wifi_scanning(nd);
-            setup_progress_bottom(3, 5);
+            setup_progress_bottom(3, 6);
             display_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -292,7 +292,7 @@ void setup_mode(void)
 
     int welcome_sel = 0;
     (void)encoder_get_delta();
-    ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 5,
+    ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 6,
                           welcome_sel);
     display_flush();
     while (1) {
@@ -300,7 +300,7 @@ void setup_mode(void)
         int wd = encoder_get_delta();
         if (wd) {
             welcome_sel = (welcome_sel + (wd > 0 ? 1 : -1) + 2) % 2;
-            ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 5,
+            ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 6,
                                   welcome_sel);
             display_flush();
         }
@@ -329,14 +329,14 @@ void setup_mode(void)
     if (tz > 26) tz = 26;
     setup_wait_options("TIME ZONE", tzlab, 27, &tz,
                        "turn: change  press: next  web: 192.168.4.1",
-                       NULL, 2, 5);
+                       NULL, 2, 6);
     s_utc_min = (int16_t)((tz - 12) * 60);
 
     bool wifi_used = false;
     static const char *const wifi_choices[] = {"CONNECT", "SKIP"};
     int choice = 0;
     setup_wait_options("WI-FI", wifi_choices, 2, &choice,
-                       "turn: change  press: next", NULL, 3, 5);
+                       "turn: change  press: next", NULL, 3, 6);
     if (choice == 0) {
         setup_scan_wait();
         const char *names[16];
@@ -372,7 +372,7 @@ void setup_mode(void)
                 ui_draw_wifi_list("WI-FI",
                                   "turn: move  press: connect  hold: skip",
                                   names, secure, rssi, count, cursor, top);
-                setup_progress_bottom(3, 5);
+                setup_progress_bottom(3, 6);
                 display_flush();
                 drawn = cursor;
                 drawn_top = top;
@@ -405,7 +405,7 @@ void setup_mode(void)
                                   DISPLAY_DATUM_TC);
                 display_draw_text(UI_W / 2, 84, ssid, DISPLAY_FONT_TINY,
                                   UI_ACC_HI, UI_BG, DISPLAY_DATUM_TC);
-                setup_progress_bottom(3, 5);
+                setup_progress_bottom(3, 6);
                 display_flush();
                 uint32_t t0 = now_ms();
                 while (!s_sta_connected && (now_ms() - t0) < 7000u) {
@@ -420,16 +420,32 @@ void setup_mode(void)
     static const char *const unit_labels[] = {"MHz", "kHz"};
     int unit = s_unit_mode ? 1 : 0;
     setup_wait_options("FREQUENCY UNIT", unit_labels, 2, &unit,
-                       "turn: change  press: next", NULL, 4, 5);
+                       "turn: change  press: next", NULL, 4, 6);
     s_unit_mode = unit ? 1 : 0;
     s_ui.unit_mode = s_unit_mode;
+
+    /* 테마 선택 (기본 5종 + Blue / Amber / Coral) */
+    {
+        const char *theme_labels[8];
+        int tc = theme_count();
+        if (tc > 8) {
+            tc = 8;
+        }
+        for (int i = 0; i < tc; ++i) {
+            theme_labels[i] = theme_name(i);
+        }
+        int th = 0;
+        setup_wait_options("THEME", theme_labels, tc, &th,
+                           "turn: change  press: next", NULL, 5, 6);
+        theme_apply_index(th);
+    }
 
     static const char *const batt_labels[] = {
         "ICON", "VOLT", "PERCENT", "% + ICON", "V + ICON"
     };
     int batt = s_batt_view;
     setup_wait_options("BATTERY DISPLAY", batt_labels, 5, &batt,
-                       "turn: change  press: next", NULL, 5, 5);
+                       "turn: change  press: next", NULL, 6, 6);
     if (batt < 0) batt = 0;
     if (batt > 4) batt = 4;
     s_batt_view = (uint8_t)batt;

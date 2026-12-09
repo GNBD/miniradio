@@ -59,11 +59,35 @@
 #include "ui_shell.h"
 static bool s_opt_force_radio;
 
-/* ---- 테마 목록: Light / Dark / Black / Green (저장값은 예전 인덱스 유지) ---- */
-static const uint8_t THEME_IDS[5] = {3, 4, 2, 1, 5};
-static const char *const THEME_NAMES[5] = {"LIGHT", "DARK", "WHITE", "BLACK",
-                                           "GREEN"};
-#define THEME_COUNT 5
+/* ---- 테마 목록 (저장값은 예전 인덱스 유지) ---- */
+static const uint8_t THEME_IDS[8] = {3, 4, 2, 1, 5, 7, 8, 9};
+static const char *const THEME_NAMES[8] = {"LIGHT", "DARK", "WHITE", "BLACK",
+                                           "GREEN", "BLUE", "AMBER",
+                                           "CORAL"};
+#define THEME_COUNT 8
+
+int theme_count(void)
+{
+    return THEME_COUNT;
+}
+
+const char *theme_name(int idx)
+{
+    if (idx < 0 || idx >= THEME_COUNT) {
+        idx = 0;
+    }
+    return THEME_NAMES[idx];
+}
+
+void theme_apply_index(int idx)
+{
+    if (idx < 0 || idx >= THEME_COUNT) {
+        idx = 0;
+    }
+    s_theme = THEME_IDS[idx];
+    ui_theme_set(s_theme);
+    mark_change();
+}
 
 static int theme_index_of(int theme)
 {
@@ -455,6 +479,7 @@ int opt_sel(int page, int item)
         case RM_AVC:     return s_avc;
         case RM_SOFTMUTE: return s_softmute;
         case RM_LINEFLT: return radio_am_line_filter() ? 0 : 1;
+        case RM_HICUT:   return radio_hicut();
         case RM_SQUELCH: return s_squelch_on ? s_squelch_thr[mode_dsp_slot(s_ui.mode)] : 0;
         case RM_BFO: {
             return (int)s_bfo;
@@ -619,6 +644,16 @@ void options_open(int page, int item)
             opt_label(n++, "ON");
             opt_label(n++, "OFF");
             s_opt.title = "LINE FILTER";
+            break;
+        case RM_HICUT:
+            opt_label(n++, "Off");
+            opt_label(n++, "2 kHz");
+            opt_label(n++, "4 kHz");
+            opt_label(n++, "6 kHz");
+            opt_label(n++, "7 kHz");
+            opt_label(n++, "9 kHz");
+            opt_label(n++, "11 kHz");
+            s_opt.title = "FM HI-CUT";
             break;
         case RM_SQUELCH: {
             slider = true;
@@ -914,6 +949,11 @@ void opt_apply(int page, int item, int idx)
             break;
         case RM_LINEFLT:
             radio_set_am_line_filter(idx == 0);
+            s_freq_dirty = true;
+            mark_change();
+            break;
+        case RM_HICUT:
+            radio_set_hicut(idx);
             s_freq_dirty = true;
             mark_change();
             break;

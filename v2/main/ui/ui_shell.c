@@ -52,6 +52,8 @@ enum {
     SH_ACT,       /* 라디오 동작 (arg = RM_*) */
     SH_PAGE,      /* 하위 화면 (arg = PG_*) */
     SH_STORE,     /* 현재 주파수를 프리셋에 저장 */
+    SH_BACK,      /* 목록 맨 위: 한 단계 위로 */
+    SH_RADIO,     /* 목록 맨 아래: 라디오 화면으로 */
 };
 
 enum { REQ_ANY = 0, REQ_FM, REQ_AM, REQ_SSB };
@@ -65,7 +67,7 @@ enum {
     PG_WIFI = 0, PG_TIME, PG_FAV, PG_ATS, PG_EIBI, PG_SPLASH,
     PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
     PG_FILES, PG_FILES_NEW, PG_FILES_REN, PG_FILES_DEL,
-    PG_ADDONS, PG_LANG,
+    PG_ADDONS, PG_LANG, PG_DECODE_CFG,
 };
 
 typedef struct {
@@ -99,6 +101,7 @@ static const sh_entry_t R_RADIO[] = {
     ITEM("Step",      "Tuning step",    SH_OPT, RM_STEP),
     ITEM("Bandwidth", "IF filter",      SH_OPT, RM_BW),
     ITEMR("BFO",      "SSB offset",     SH_OPT, RM_BFO, REQ_SSB),
+    ITEMR("RDS",      "Radio text data", SH_TGL, TG_RDS, REQ_FM),
     ITEM("AGC",       "Automatic gain", SH_OPT, RM_AGC),
 };
 
@@ -115,6 +118,7 @@ static const sh_entry_t R_AUDIO[] = {
     ITEMR("AVC",      "AM/SSB max gain", SH_OPT, RM_AVC, REQ_AM),
     ITEMR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AM),
     ITEMR("Line filter", "AM audio filter", SH_TGL, TG_LINEFLT, REQ_AM),
+    ITEMR("Hi-Cut",   "FM high cut",   SH_OPT, RM_HICUT, REQ_FM),
     ITEM("Squelch",   "RSSI / SNR mute", SH_OPT, RM_SQUELCH),
 };
 
@@ -169,11 +173,13 @@ static const sh_entry_t R_SYSTEM[] = {
     ITEM("Time",      "Set clock", SH_PAGE, PG_TIME),
     ITEMSR("UTC offset", "Local time zone", SH_OPT, ST_UTC, REQ_ANY),
     ITEMSR("Unit",      "MHz / kHz", SH_OPT, ST_UNIT, REQ_ANY),
+    ITEMSR("Language",  "Interface language", SH_PAGE, PG_LANG, REQ_ANY),
     ITEM("Power save", "Lower clock and light", SH_TGL, TG_PSAVE),
 };
 
 static const sh_entry_t R_DECODE[] = {
     ITEM("Decoder",   "CW / RTTY / SSTV", SH_PAGE, PG_DECODE),
+    ITEM("Decode Settings", "Input, save and Wi-Fi", SH_PAGE, PG_DECODE_CFG),
 };
 
 static const sh_entry_t R_CLOCK[] = {
@@ -322,7 +328,7 @@ static bool entry_visible(const sh_entry_t *e)
 static int cat_visible_count(int cat)
 {
     const sh_cat_t *c = &s_cats[cat];
-    int n = 0;
+    int n = 2;   /* Back + Go to Radio */
     for (int i = 0; i < c->count; ++i) {
         if (entry_visible(&c->items[i])) {
             ++n;
@@ -331,18 +337,29 @@ static int cat_visible_count(int cat)
     return n;
 }
 
+static const sh_entry_t s_back_row = {"Back", NULL, SH_BACK, 0, HMI_MENU,
+                                      REQ_ANY};
+static const sh_entry_t s_radio_row = {"Go to Radio", NULL, SH_RADIO, 0,
+                                       HMI_MENU, REQ_ANY};
+
 static const sh_entry_t *cat_item(int cat, int idx)
 {
     const sh_cat_t *c = &s_cats[cat];
-    int n = 0;
+    int n = cat_visible_count(cat);
+    if (idx <= 0) {
+        return &s_back_row;
+    }
+    if (idx >= n - 1) {
+        return &s_radio_row;
+    }
+    int k = 0;
     for (int i = 0; i < c->count; ++i) {
         if (!entry_visible(&c->items[i])) {
             continue;
         }
-        if (n == idx) {
+        if (++k == idx) {
             return &c->items[i];
         }
-        ++n;
     }
     return NULL;
 }
@@ -376,14 +393,7 @@ static bool entry_is_toggle(const sh_entry_t *e)
     if (e->kind == SH_ANIM) {
         return true;
     }
-    if (e->kind != SH_TGL) {
-        return false;
-    }
-    /* AM 전용 항목은 목록으로 (값 표시) */
-    if (e->arg == TG_LINEFLT) {
-        return false;
-    }
-    return true;
+    return e->kind == SH_TGL;
 }
 
 /* 실제 값 문자열 */
@@ -818,6 +828,7 @@ static void shell_page_open(int page)
     case PG_SPLASH:  open_splash_app(); break;
     case PG_ABOUT:   open_about(); break;
     case PG_DECODE:  app_open_decode(); break;
+    case PG_DECODE_CFG: decode_cfg_open(); break;
     case PG_CLOCK:   app_open_clock(); break;
     case PG_WEATHER: app_open_weather(); break;
     case PG_BLERST:  open_ble_rst_confirm(); break;
@@ -834,6 +845,12 @@ static void shell_page_open(int page)
 static void entry_activate(const sh_entry_t *e)
 {
     switch (e->kind) {
+    case SH_BACK:
+        shell_press(true);
+        break;
+    case SH_RADIO:
+        page_radio();
+        break;
     case SH_OPT:
         anim_cancel();
         options_open(e->page, e->arg);

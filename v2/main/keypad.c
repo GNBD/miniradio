@@ -158,7 +158,7 @@ void keypad_act(void)
                 *--e = '\0';
             }
             snprintf(s_weather_location, sizeof(s_weather_location), "%s",
-                     p[0] ? p : "Seoul");
+                     p[0] ? p : "POHANG");
             storage_save_weather_location(s_weather_location);
             s_weather_mode = 1;
             weather_set_mode(1);

@@ -16,6 +16,8 @@
 #include "esp_event.h"
 #include "esp_netif_sntp.h"
 #include "app.h"
+#include "flashfs.h"
+#include "wifi.h"
 
 static const char *TAG = "wifi";
 static uint8_t s_sta_retry;
@@ -144,6 +146,7 @@ void wifi_event_handler(void *arg, esp_event_base_t base,
         s_wifi_got_ip = true;
         s_sta_retry = 0;
         s_wifi_err[0] = '\0';
+        wifi_saved_add(s_wifi_ssid, s_wifi_pass);
         sntp_start();
     }
 }
@@ -322,6 +325,7 @@ esp_err_t wifi_setup_connect(const char *ssid, const char *pass)
     s_sta_retry = 0;
     s_wifi_err[0] = '\0';
     s_ui.wifi_state = 1;
+    wifi_saved_add(ssid, pass);
     return ESP_OK;
 }
 
@@ -356,3 +360,181 @@ void wifi_scan_cancel(void)
 
 /* ------------------------------------------------------------- Wi-Fi 스캔 */
 
+
+/* ------------------------------------------------------- 저장된 Wi-Fi 목록 */
+
+#define WIFI_SAVED_MAX 8
+#define WIFI_SAVED_FILE "wifi.txt"
+
+typedef struct {
+    char ssid[33];
+    char pass[65];
+} wifi_saved_t;
+
+static wifi_saved_t s_saved[WIFI_SAVED_MAX];
+static int  s_saved_n;
+static bool s_saved_loaded;
+
+static void saved_load(void)
+{
+    if (s_saved_loaded) {
+        return;
+    }
+    s_saved_loaded = true;
+    s_saved_n = 0;
+    char buf[700];
+    size_t len = 0;
+    if (!flashfs_ready() || !flashfs_read_file(WIFI_SAVED_FILE, buf, sizeof(buf),
+                                               &len)) {
+        return;
+    }
+    char *save = NULL;
+    for (char *line = strtok_r(buf, "\n", &save); line && s_saved_n < WIFI_SAVED_MAX;
+         line = strtok_r(NULL, "\n", &save)) {
+        char *bar = strchr(line, '|');
+        if (!bar) {
+            continue;
+        }
+        *bar = '\0';
+        if (!line[0]) {
+            continue;
+        }
+        snprintf(s_saved[s_saved_n].ssid, sizeof(s_saved[0].ssid), "%s", line);
+        snprintf(s_saved[s_saved_n].pass, sizeof(s_saved[0].pass), "%s", bar + 1);
+        ++s_saved_n;
+    }
+}
+
+static void saved_store(void)
+{
+    char buf[700];
+    size_t o = 0;
+    for (int i = 0; i < s_saved_n && o < sizeof(buf) - 100; ++i) {
+        int n = snprintf(buf + o, sizeof(buf) - o, "%s|%s\n", s_saved[i].ssid,
+                         s_saved[i].pass);
+        if (n <= 0) {
+            break;
+        }
+        o += (size_t)n;
+    }
+    if (flashfs_ready()) {
+        flashfs_write_file(WIFI_SAVED_FILE, buf, o, false);
+    }
+}
+
+int wifi_saved_count(void)
+{
+    saved_load();
+    return s_saved_n;
+}
+
+const char *wifi_saved_ssid(int idx)
+{
+    saved_load();
+    if (idx < 0 || idx >= s_saved_n) {
+        return "";
+    }
+    return s_saved[idx].ssid;
+}
+
+const char *wifi_saved_pass(int idx)
+{
+    saved_load();
+    if (idx < 0 || idx >= s_saved_n) {
+        return "";
+    }
+    return s_saved[idx].pass;
+}
+
+void wifi_saved_add(const char *ssid, const char *pass)
+{
+    if (!ssid || !ssid[0]) {
+        return;
+    }
+    saved_load();
+    int found = -1;
+    for (int i = 0; i < s_saved_n; ++i) {
+        if (strcmp(s_saved[i].ssid, ssid) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found < 0) {
+        if (s_saved_n >= WIFI_SAVED_MAX) {
+            return;
+        }
+        found = s_saved_n++;
+    }
+    snprintf(s_saved[found].ssid, sizeof(s_saved[0].ssid), "%s", ssid);
+    snprintf(s_saved[found].pass, sizeof(s_saved[0].pass), "%s", pass ? pass : "");
+    saved_store();
+}
+
+bool wifi_saved_remove(int idx)
+{
+    saved_load();
+    if (idx < 0 || idx >= s_saved_n) {
+        return false;
+    }
+    for (int i = idx; i < s_saved_n - 1; ++i) {
+        s_saved[i] = s_saved[i + 1];
+    }
+    --s_saved_n;
+    saved_store();
+    return true;
+}
+
+bool wifi_saved_has(const char *ssid)
+{
+    saved_load();
+    for (int i = 0; i < s_saved_n; ++i) {
+        if (strcmp(s_saved[i].ssid, ssid) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 스캔 결과에 저장된 SSID 가 있으면 그 중 가장 센 쪽으로 연결한다. */
+void wifi_saved_auto_connect(void)
+{
+    saved_load();
+    if (s_saved_n == 0 || s_sta_connected) {
+        return;
+    }
+    if (s_wifi_mode != 2 && s_wifi_mode != 3) {
+        return;
+    }
+    int best = -1;
+    int best_rssi = -128;
+    for (int i = 0; i < s_saved_n; ++i) {
+        for (uint16_t k = 0; k < s_scan_n && k < 16; ++k) {
+            if (strcmp((char *)s_scan_recs[k].ssid, s_saved[i].ssid) == 0 &&
+                s_scan_recs[k].rssi > best_rssi) {
+                best = i;
+                best_rssi = s_scan_recs[k].rssi;
+            }
+        }
+    }
+    if (best < 0) {
+        return;
+    }
+    ESP_LOGI(TAG, "auto connect to saved '%s' (%d dBm)", s_saved[best].ssid,
+             best_rssi);
+    snprintf(s_wifi_ssid, sizeof(s_wifi_ssid), "%s", s_saved[best].ssid);
+    snprintf(s_wifi_pass, sizeof(s_wifi_pass), "%s", s_saved[best].pass);
+    esp_wifi_disconnect();
+    wifi_config_t wc;
+    memset(&wc, 0, sizeof(wc));
+    size_t sl = strnlen(s_wifi_ssid, sizeof(wc.sta.ssid) - 1);
+    memcpy(wc.sta.ssid, s_wifi_ssid, sl);
+    size_t pl = strnlen(s_wifi_pass, sizeof(wc.sta.password) - 1);
+    memcpy(wc.sta.password, s_wifi_pass, pl);
+    wc.sta.threshold.authmode = s_wifi_pass[0] ? WIFI_AUTH_WPA2_PSK
+                                               : WIFI_AUTH_OPEN;
+    if (esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK) {
+        s_sta_retry = 0;
+        s_wifi_err[0] = '\0';
+        esp_wifi_connect();
+    }
+}

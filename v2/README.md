@@ -6,8 +6,21 @@ new card based UI.
 * Sources: v1 `main/` and `components/` are the base, unchanged — AM/FM/LW/SW,
   SSB/BFO, RDS, EiBi, decode, BLE (NUS), Wi-Fi + web UI, weather, splash, quick
   config, battery, audio, LittleFS/Lua runtime.
-* Step 3: `/flash` file manager, Lua 5.4.7 add-ons, language packs + Hangul
-  bitmap font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
+* `/flash` file manager, Lua 5.4.7 add-ons, language packs + Hangul bitmap
+  font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
+* Decoder full-screen mode (CW/RTTY text, SSTV image) with Decode Settings
+  (input GPIO, Auto Wi-Fi Off, auto-save) writing `.txt` / `.png` results to
+  `/flash/decode/`, and a `.txt` viewer in Files.
+* Wi-Fi screen with scanned/saved networks, 15 s background rescan, saved-SSID
+  auto connect and a `SAVED` list; Open-Meteo weather app (current, hourly,
+  three-day, animated icon, offline cache); web `/api/files` upload/download/
+  delete and `/flash/web/index.html` override.
+* Settings: Back / Go to Radio on every category, round toggle switches,
+  mode-specific rows hidden, eight themes and a theme step in the setup wizard,
+  live About status page, ATS up to 99 stations, FM Hi-Cut.
+* Main screen: symmetric Bluetooth rune in the tile and status bar, AFC badge
+  (green/red/`AFC No`) on the frequency card, volume slider overlay from the
+  VOL tile.
 * UI layer: card main screen, 5x2 category grid, card list category pages with
   sub pages, 3x2 quick popup, rounded level sliders, light non-blocking
   transitions (`Display > Animations`), v1 4x10 keypad.

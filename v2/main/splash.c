@@ -94,7 +94,7 @@ void splash_progress(const char *label, int pct)
     }
     {
         /* 단계 문구 대신 한 줄만: 언어팩이 있으면 그 언어로 */
-        const char *msg = tr("Loading...");
+        const char *msg = lang_str("boot.loading", "Loading...");
         display_fill_rect(0, (int16_t)(y + 7), UI_W, 12, UI_BG);
         display_draw_text(UI_W / 2, (int16_t)(y + 8), msg,
                           DISPLAY_FONT_TINY, UI_MUTED, UI_BG,

@@ -19,6 +19,8 @@
 #include "eibi.h"
 #include "decode.h"
 #include "ui_int.h"
+#include "wifi.h"
+#include "ui_wifi.h"
 /* ------------------------------------------------------------- Wi-Fi UI */
 
 static void lock_icon(int x, int y, uint16_t color)
@@ -400,4 +402,151 @@ void ui_draw_wifi_list(const char *title, const char *hint,
     display_draw_text(UI_W / 2, UI_H - 10,
                       hint ? hint : "turn: move   press: connect   hold: back",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+}
+
+/* ------------------------------------------------- Wi-Fi 개편 화면 (v2) */
+
+void ui_draw_wifi_page(int cursor, uint8_t mode, const char *ssid,
+                       const char *ip, const char *err,
+                       const char *const *names, const bool *secure,
+                       const int *rssi, int count, int top, int sel,
+                       const char *const *extra, const bool *extra_secure,
+                       int extra_n, bool scanning)
+{
+    display_fill_screen(UI_BG);
+
+    display_fill_round_rect(8, 5, 3, 12, 1, UI_ACC);
+    display_draw_text(16, 7, "WI-FI", DISPLAY_FONT_TINY, UI_FG, UI_BG,
+                      DISPLAY_DATUM_TL);
+    wifi_icon(296, 5, (mode != 0) ? UI_ACC_HI : UI_MUTED, 4);
+
+    /* 모드 선택: 상단 가로 5분할 */
+    static const char *const segs[5] = {"OFF", "AP", "STA", "SAVED", "SCAN"};
+    const int sx0 = 6;
+    const int sy = 22;
+    const int sw = 60;
+    const int sg = 2;
+    for (int i = 0; i < 5; ++i) {
+        int x = sx0 + i * (sw + sg);
+        bool cur = (cursor == i);
+        bool on = (i == 0 && mode == 0) || (i == 1 && mode == 1) ||
+                  (i == 2 && (mode == 2 || mode == 3));
+        uint16_t fill = cur ? UI_HSEL : (on ? UI_CELL : UI_PANEL);
+        display_fill_round_rect((int16_t)x, sy, (uint16_t)sw, 17, 8, fill);
+        if (cur) {
+            display_draw_round_rect((int16_t)x, sy, (uint16_t)sw, 17, 8,
+                                    UI_ACC);
+        }
+        display_draw_text((int16_t)(x + sw / 2), sy + 4, segs[i],
+                          DISPLAY_FONT_TINY,
+                          cur ? UI_ACC_HI : (on ? UI_FG : UI_MUTED), fill,
+                          DISPLAY_DATUM_TC);
+    }
+
+    /* 상태 카드 */
+    panel(6, 43, UI_W - 12, 31, 9, UI_PANEL, UI_LINE);
+    const char *ms = (mode == 1) ? "ACCESS POINT"
+                   : (mode == 3) ? "AP + STATION"
+                   : (mode == 2) ? "STATION" : "OFF";
+    display_draw_text(16, 47, ms, DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
+                      DISPLAY_DATUM_TL);
+    if (err && err[0]) {
+        display_draw_text(UI_W - 12, 49, err, DISPLAY_FONT_TINY, UI_RED,
+                          UI_PANEL, DISPLAY_DATUM_TR);
+    }
+    char l2[96];
+    if (mode == 1) {
+        snprintf(l2, sizeof(l2), "SSID MINI-radio   PASS %s", s_ap_pass);
+    } else if (mode == 2 || mode == 3) {
+        snprintf(l2, sizeof(l2), "%s   %s",
+                 ssid && ssid[0] ? ssid : "-",
+                 ip && ip[0] ? ip : "connecting");
+    } else {
+        snprintf(l2, sizeof(l2), "Radio keeps receiving with Wi-Fi off");
+    }
+    char fitted[96];
+    fit_text(fitted, sizeof(fitted), l2, DISPLAY_FONT_TINY, UI_W - 30);
+    display_draw_text(16, 59, fitted, DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
+                      DISPLAY_DATUM_TL);
+
+    /* 네트워크 목록: STA 일 때만 (AP/Off 에서는 숨김) */
+    bool list_on = (mode == 2 || mode == 3);
+    if (!list_on) {
+        display_draw_text(UI_W / 2, 96,
+                          mode == 1 ? "NETWORK LIST HIDDEN IN AP MODE"
+                                    : "TURN WI-FI ON TO SEE NETWORKS",
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TC);
+    } else {
+        display_draw_text(10, 78, scanning ? "SCANNING..." : "NETWORKS",
+                          DISPLAY_FONT_TINY, scanning ? UI_ACC_HI : UI_MUTED,
+                          UI_BG, DISPLAY_DATUM_TL);
+        char cnt[24];
+        int total = count + extra_n;
+        snprintf(cnt, sizeof(cnt), "%d FOUND", total);
+        display_draw_text(UI_W - 10, 78, cnt, DISPLAY_FONT_TINY, UI_MUTED,
+                          UI_BG, DISPLAY_DATUM_TR);
+
+        if (total == 0) {
+            display_draw_text(UI_W / 2, 108, scanning ? "searching..."
+                                                      : "no networks found",
+                              DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                              DISPLAY_DATUM_TC);
+        } else {
+            for (int i = 0; i < 4; ++i) {
+                int li = top + i;
+                if (li >= total) {
+                    break;
+                }
+                int y = 92 + i * 15;
+                int cur_li = (cursor >= 5) ? (sel - 5) : -1;
+                bool cur = (li == cur_li);
+                if (cur) {
+                    display_fill_round_rect(6, (int16_t)(y - 1), UI_W - 12, 14,
+                                            6, UI_HSEL);
+                }
+                const char *nm = (li < count) ? names[li]
+                                              : extra[li - count];
+                bool sec = (li < count) ? (secure && secure[li])
+                                        : (extra_secure && extra_secure[li - count]);
+                bool sv = false;
+                for (int k = 0; k < 8; ++k) {
+                    const char *snm = wifi_saved_ssid(k);
+                    if (snm && snm[0] && strcmp(snm, nm) == 0) {
+                        sv = true;
+                        break;
+                    }
+                }
+                display_draw_text(16, (int16_t)(y + 2),
+                                  sv ? "*" : " ", DISPLAY_FONT_TINY, UI_GOLD,
+                                  cur ? UI_HSEL : UI_BG, DISPLAY_DATUM_TL);
+                char nb[34];
+                fit_text(nb, sizeof(nb), nm, DISPLAY_FONT_TINY, 210);
+                display_draw_text(24, (int16_t)(y + 2), nb, DISPLAY_FONT_TINY,
+                                  cur ? UI_FG : UI_MUTED,
+                                  cur ? UI_HSEL : UI_BG, DISPLAY_DATUM_TL);
+                if (li < count && rssi) {
+                    char rb[12];
+                    snprintf(rb, sizeof(rb), "%d", rssi[li]);
+                    display_draw_text(280, (int16_t)(y + 2), rb,
+                                      DISPLAY_FONT_TINY,
+                                      cur ? UI_ACC_HI : UI_MUTED,
+                                      cur ? UI_HSEL : UI_BG,
+                                      DISPLAY_DATUM_TR);
+                }
+                if (sec) {
+                    lock_icon(296, (int16_t)(y + 1),
+                              cur ? UI_ACC_HI : UI_MUTED);
+                }
+            }
+        }
+    }
+
+    char utc[16];
+    snprintf(utc, sizeof(utc), "UTC%+d", s_utc_min / 60);
+    display_draw_text(UI_W - 8, UI_H - 9, utc, DISPLAY_FONT_TINY, UI_MUTED,
+                      UI_BG, DISPLAY_DATUM_TR);
+    display_draw_text(8, UI_H - 9,
+                      "turn: move   press: select   hold: back",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
 }

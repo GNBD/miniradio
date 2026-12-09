@@ -21,6 +21,8 @@
 #include "ui_int.h"
 #include "app.h"
 #include "hmi.h"
+#include "flashfs.h"
+#include "esp_heap_caps.h"
 /* ------------------------------------------------------------- 시간 설정 */
 
 void ui_draw_time_set(int year, int month, int day, int hour, int minute,
@@ -339,9 +341,10 @@ void ui_draw_about(const char *version, const char *idf, const char *build,
     display_fill_screen(UI_BG);
 
     const char *title = (page == 0) ? "GitHub"
-                       : (page == 1) ? "About" : "Licenses";
+                       : (page == 1) ? "About"
+                       : (page == 2) ? "Licenses" : "Status";
     char pg[16];
-    snprintf(pg, sizeof(pg), "%d/3", page + 1);
+    snprintf(pg, sizeof(pg), "%d/4", page + 1);
     ui_page_header(title, pg);
 
     panel(6, 24, 308, 128, 14, UI_PANEL, UI_LINE);
@@ -402,6 +405,66 @@ void ui_draw_about(const char *version, const char *idf, const char *build,
                           UI_PANEL, DISPLAY_DATUM_TL);
         display_draw_text(296, 140, "PU2CLR / Silicon Labs", DISPLAY_FONT_TINY,
                           UI_FG, UI_PANEL, DISPLAY_DATUM_TR);
+
+        display_draw_text(UI_W / 2, UI_H - 10,
+                          "turn: pages   press: back", DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+    } else if (page == 3) {
+        char buf[64];
+        char val[64];
+        char row[80];
+        size_t tot = 0, used = 0;
+        flashfs_info(&tot, &used);
+        uint32_t up = now_ms() / 1000u;
+
+        display_draw_text(24, 32, "LIVE", DISPLAY_FONT_TINY, UI_ACC_HI,
+                          UI_PANEL, DISPLAY_DATUM_TL);
+        display_draw_text(UI_W - 24, 32, "1 s refresh", DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_PANEL, DISPLAY_DATUM_TR);
+        display_fill_rect(24, 44, UI_W - 48, 1, UI_LINE);
+
+        snprintf(row, sizeof(row), "SRAM    %u / %u KB",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                 (unsigned)(heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024));
+        display_draw_text(24, 50, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        snprintf(row, sizeof(row), "PSRAM   %u / %u KB",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+                 (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
+        display_draw_text(24, 62, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        snprintf(row, sizeof(row), "/flash  %u / %u KB",
+                 (unsigned)(used / 1024), (unsigned)(tot / 1024));
+        display_draw_text(24, 74, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        snprintf(row, sizeof(row), "CPU     %d MHz", s_cpu_mhz);
+        display_draw_text(24, 86, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        snprintf(row, sizeof(row), "UPTIME  %02u:%02u:%02u",
+                 (unsigned)(up / 3600u), (unsigned)((up / 60u) % 60u),
+                 (unsigned)(up % 60u));
+        display_draw_text(24, 98, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        if (s_batt.millivolt > 0) {
+            snprintf(row, sizeof(row), "BATT    %u.%02u V  %u%%",
+                     (unsigned)(s_batt.millivolt / 1000),
+                     (unsigned)((s_batt.millivolt % 1000) / 10),
+                     (unsigned)s_batt.percent);
+        } else {
+            snprintf(row, sizeof(row), "BATT    -");
+        }
+        display_draw_text(24, 110, row, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        const char *ip = wifi_ip_str();
+        snprintf(row, sizeof(row), "WI-FI   %s",
+                 (ip && ip[0]) ? ip : "not connected");
+        fit_text(val, sizeof(val), row, DISPLAY_FONT_TINY, UI_W - 48);
+        display_draw_text(24, 122, val, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        snprintf(buf, sizeof(buf), "%s  %s", app_version(), app_build_no());
+        fit_text(val, sizeof(val), buf, DISPLAY_FONT_TINY, UI_W - 48);
+        display_draw_text(24, 136, val, DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
+                          DISPLAY_DATUM_TL);
 
         display_draw_text(UI_W / 2, UI_H - 10,
                           "turn: pages   press: back", DISPLAY_FONT_TINY,

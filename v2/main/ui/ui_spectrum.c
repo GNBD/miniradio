@@ -19,6 +19,8 @@
 #include "eibi.h"
 #include "decode.h"
 #include "ui_int.h"
+#include "app.h"
+#include "ui_shell.h"
 
 static void scan_freq_str(uint32_t hz, char *buf, size_t n)
 {
@@ -182,78 +184,190 @@ static void sstv_image(int x, int y, int w, int h)
     }
 }
 
+/* 디코더 전용 대화면.
+   상단 한 줄만 주파수 + 모드/상태 헤더로 두고, 나머지 전체를 디코더가 쓴다. */
 void ui_decode_refresh(void)
 {
-    const int x = 6;
-    const int y = SIG_Y;
-    const int w = 308;
-    const int h = UI_H - SIG_Y - 2;
+    display_fill_screen(UI_BG);
 
-    display_fill_rect(0, SIG_Y, UI_W, UI_H - SIG_Y, UI_BG);
-    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            12, UI_PANEL);
-    display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                            12, UI_LINE);
+    char num[16];
+    const char *unit = "";
+    ui_fmt_freq(&s_ui, num, sizeof(num), &unit);
+    int nw = display_text_width(num, DISPLAY_FONT_SMALL);
+    display_draw_text(8, 2, num, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
+                      DISPLAY_DATUM_TL);
+    display_draw_text((int16_t)(8 + nw + 4), 6, unit, DISPLAY_FONT_TINY,
+                      UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
 
     bool err = strncmp(decode_text(), "ADC ERR", 7) == 0;
+    char st[40];
+    snprintf(st, sizeof(st), "%s  GPIO %d", decode_mode_str(), decode_gpio());
+    display_draw_text(UI_W - 8, 6, st, DISPLAY_FONT_TINY,
+                      err ? UI_RED : UI_ACC_HI, UI_BG, DISPLAY_DATUM_TR);
+    display_fill_rect(0, 17, UI_W, 1, UI_LINE);
+
+    const int x = 6;
+    const int y = 21;
+    const int w = UI_W - 12;
+    const int h = UI_H - y - 2;
+    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
+                            10, UI_PANEL);
+
     bool sstv = strcmp(decode_mode_str(), "SSTV") == 0;
-
-    char title[32];
-    snprintf(title, sizeof(title), "DECODE  %s", decode_mode_str());
-    display_draw_text((int16_t)(x + 10), (int16_t)(y + 4), title,
-                      DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
-                      DISPLAY_DATUM_TL);
-
-    char st[16];
-    snprintf(st, sizeof(st), "%s  GPIO %d", err ? "ERR" : "LIVE",
-             decode_gpio());
-    display_draw_text((int16_t)(x + w - 10), (int16_t)(y + 4), st,
-                      DISPLAY_FONT_TINY,
-                      err ? UI_RED : UI_OK, UI_PANEL, DISPLAY_DATUM_TR);
-
     if (sstv) {
-        sstv_image(x + 8, y + 15, w - 16, h - 22);
+        sstv_image(x + 4, y + 4, w - 8, h - 20);
+        display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 11),
+                          err ? "SSTV  ADC ERROR"
+                              : "SSTV  TURN:GPIO  CLICK:MODE  HOLD:EXIT",
+                          DISPLAY_FONT_TINY, err ? UI_RED : UI_MUTED,
+                          UI_PANEL, DISPLAY_DATUM_TL);
         return;
     }
 
-    display_draw_text((int16_t)(x + 10), (int16_t)(y + 15), "SIG",
+    /* 여러 줄 CW/RTTY 텍스트: 마지막 6줄을 위에서 아래로 */
+    display_draw_text((int16_t)(x + 6), (int16_t)(y + 3), "SIG",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TL);
-    bar(x + 32, y + 18, w - 44, 4, decode_level(), 100, UI_OK);
+    bar(x + 28, y + 5, w - 76, 4, decode_level(), 100, UI_OK);
+    if (err) {
+        display_draw_text((int16_t)(x + w - 6), (int16_t)(y + 3),
+                          "ADC ERROR", DISPLAY_FONT_TINY, UI_RED, UI_PANEL,
+                          DISPLAY_DATUM_TR);
+    }
 
+    const int per = 44;
+    const int lines = 6;
     const char *txt = decode_text();
     int len = (int)strlen(txt);
-    const int per = 36;
-    int start = len > per * 2 ? len - per * 2 : 0;
+    int start = len > per * lines ? len - per * lines : 0;
     if (len == 0) {
-        display_draw_text((int16_t)(x + 10), (int16_t)(y + 26), "WAIT...",
+        display_draw_text((int16_t)(x + 8), (int16_t)(y + 16), "WAIT...",
                           DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
                           DISPLAY_DATUM_TL);
     } else {
-        for (int i = 0; i < 2 && start < len; ++i) {
+        for (int i = 0; i < lines && start < len; ++i) {
             int n = len - start;
             if (n > per) {
                 n = per;
             }
-            char buf[40];
+            char buf[48];
             memcpy(buf, txt + start, (size_t)n);
             buf[n] = '\0';
-            display_draw_text((int16_t)(x + 10), (int16_t)(y + 26 + i * 15),
+            display_draw_text((int16_t)(x + 8), (int16_t)(y + 16 + i * 19),
                               buf, DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
                               DISPLAY_DATUM_TL);
             start += n;
         }
     }
 
-    display_draw_text((int16_t)(x + 10), (int16_t)(y + h - 10),
+    display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 11),
                       "TURN:GPIO  CLICK:MODE  HOLD:EXIT",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TL);
 }
 
+/* ---------------------------------------------------- Decode Settings 화면 */
+
+static int s_dcfg_cur;
+
+void decode_cfg_open(void)
+{
+    s_dcfg_cur = 0;
+    s_hmi = HMI_DECODE_CFG;
+    s_nav_ms = now_ms();
+    decode_cfg_draw();
+}
+
+static void dcfg_switch(int x, int y, bool on)
+{
+    display_fill_round_rect((int16_t)x, (int16_t)y, 32, 16, 8,
+                            on ? UI_OK : UI_TRACK);
+    display_fill_round_rect((int16_t)(on ? x + 18 : x + 2), (int16_t)(y + 2),
+                            12, 12, 6, on ? UI_FG : UI_MUTED);
+}
+
+void decode_cfg_draw(void)
+{
+    display_fill_screen(UI_BG);
+    ui_page_header("Decode Settings", "CW / RTTY / SSTV");
+
+    static const char *const labels[6] = {
+        "Input GPIO", "Decode mode", "Auto Wi-Fi Off", "Auto-save files",
+        "Save now", "Back"
+    };
+    char vals[6][16];
+    memset(vals, 0, sizeof(vals));
+    snprintf(vals[0], sizeof(vals[0]), "GPIO %d", decode_gpio());
+    snprintf(vals[1], sizeof(vals[1]), "%s", decode_mode_str());
+    snprintf(vals[4], sizeof(vals[4]), "%s", decode_last_saved());
+
+    for (int i = 0; i < 6; ++i) {
+        int y = 24 + i * 23;
+        bool cur = (i == s_dcfg_cur);
+        uint16_t fill = cur ? UI_HSEL : UI_PANEL;
+        display_fill_round_rect(6, (int16_t)y, UI_W - 12, 21, 9, fill);
+        if (cur) {
+            display_draw_round_rect(6, (int16_t)y, UI_W - 12, 21, 9, UI_ACC);
+        }
+        display_draw_text(18, (int16_t)(y + 4), labels[i], DISPLAY_FONT_SMALL,
+                          cur ? UI_ACC_HI : UI_FG, fill, DISPLAY_DATUM_TL);
+        if (i == 2 || i == 3) {
+            bool on = (i == 2) ? decode_auto_wifi_off() : decode_autosave();
+            dcfg_switch(UI_W - 46, y + 2, on);
+        } else if (vals[i][0]) {
+            char v[20];
+            fit_text(v, sizeof(v), vals[i], DISPLAY_FONT_TINY, 120);
+            display_draw_text(UI_W - 18, (int16_t)(y + 7), v,
+                              DISPLAY_FONT_TINY,
+                              cur ? UI_FG : UI_MUTED, fill, DISPLAY_DATUM_TR);
+        }
+    }
+
+    display_draw_text(UI_W / 2, UI_H - 9,
+                      "turn: move   press: change   hold: back",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+}
+
+void decode_cfg_move(int d)
+{
+    s_dcfg_cur = (s_dcfg_cur + d + 6) % 6;
+    decode_cfg_draw();
+}
+
+void decode_cfg_press(void)
+{
+    switch (s_dcfg_cur) {
+    case 0: {
+        int target = 11 + ((decode_gpio() - 11 + 1) & 3);
+        for (int i = 0; i < 4 && decode_gpio() != target; ++i) {
+            decode_cycle_gpio(1);
+        }
+        break;
+    }
+    case 1:
+        decode_cycle_mode();
+        break;
+    case 2:
+        decode_set_auto_wifi_off(!decode_auto_wifi_off());
+        break;
+    case 3:
+        decode_set_autosave(!decode_autosave());
+        break;
+    case 4:
+        toast(decode_save_now() ? "SAVED /flash/decode"
+                                : (decode_last_saved()[0] ? "SAVE FAILED"
+                                                          : "NOTHING TO SAVE"));
+        break;
+    default:
+        shell_return();
+        return;
+    }
+    decode_cfg_draw();
+}
+
 void ui_draw_decode(const ui_state_t *s)
 {
-    ui_draw_all(s);
+    (void)s;
     ui_decode_refresh();
 }
 

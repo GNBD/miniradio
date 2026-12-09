@@ -56,6 +56,8 @@
 #include "eibi.h"
 #include "hmi.h"
 #include "ui_shell.h"
+#include "ui_files.h"
+#include "wifi_ui.h"
 
 void page_radio(void)
 {
@@ -126,6 +128,15 @@ void page_restore(void)
         break;
     case HMI_WIFIAPP:
         wifi_app_draw();
+        break;
+    case HMI_WIFI_SAVED:
+        wifi_saved_draw();
+        break;
+    case HMI_DECODE_CFG:
+        decode_cfg_draw();
+        break;
+    case HMI_FILES_VIEW:
+        files_view_draw();
         break;
     case HMI_SCANNING:
         ui_draw_wifi_scanning(0);
@@ -274,6 +285,15 @@ void ui_refresh_top(void)
         break;
     case HMI_WIFIAPP:
         wifi_app_draw();
+        break;
+    case HMI_WIFI_SAVED:
+        wifi_saved_draw();
+        break;
+    case HMI_DECODE_CFG:
+        decode_cfg_draw();
+        break;
+    case HMI_FILES_VIEW:
+        files_view_draw();
         break;
     case HMI_WIFISCAN:
     case HMI_SCANNING:

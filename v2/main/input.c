@@ -59,6 +59,7 @@
 #include "ui_files.h"
 #include "ui_addons.h"
 #include "ui_lang.h"
+#include "wifi_ui.h"
 
 static int freq_digit_count(void)
 {
@@ -142,6 +143,9 @@ void remote_tune_step(int steps)
 static void tile_focus_adjust(int d)
 {
     int slot = mode_slot(s_ui.mode);
+    if (s_quick_cursor != 5) {
+        s_vol_osd = false;
+    }
     switch (s_quick_cursor) {
     case 1: {  /* BAND */
         int n = (int)band_count;
@@ -167,12 +171,19 @@ static void tile_focus_adjust(int d)
         opt_apply(HMI_MENU, RM_STEP, (cur + d + n) % n);
         break;
     }
-    case 5: {  /* VOL */
+    case 5: {  /* VOL: 상단 가로 슬라이더 오버레이 */
         int32_t v = accel_counts(d);
         if (v == 0) { v = d; }
         audio_change_volume((int8_t)(v > 127 ? 127 : (v < -127 ? -127 : v)));
         s_ui.volume = audio_get_volume();
+        s_vol_ms = now_ms();
+        s_vol_osd = true;
         mark_change();
+        if (s_hmi != HMI_VOL && s_hmi != HMI_BRT) {
+            slider_volume_draw(&s_ui);
+            s_nav_ms = now_ms();
+            return;
+        }
         break;
     }
     default:
@@ -283,10 +294,13 @@ void on_encoder(int d)
         break;
     }
     case HMI_CLOCK:
-    case HMI_WEATHER:
         s_nav_ms = now;
         weather_set_mode(!s_weather_mode);
         mark_change();
+        break;
+    case HMI_WEATHER:
+        s_nav_ms = now;
+        weather_page_move(d);
         break;
     case HMI_SCAN:
         if (s_spec_done && s_spec_count > 0) {
@@ -317,6 +331,10 @@ void on_encoder(int d)
         s_nav_ms = now;
         files_confirm_move(d);
         break;
+    case HMI_FILES_VIEW:
+        s_nav_ms = now;
+        files_view_move(d);
+        break;
     case HMI_ADDONS:
         s_nav_ms = now;
         addons_move(d);
@@ -336,6 +354,10 @@ void on_encoder(int d)
     case HMI_DECODE:
         decode_cycle_gpio(d);
         ui_decode_refresh();
+        break;
+    case HMI_DECODE_CFG:
+        s_nav_ms = now;
+        decode_cfg_move(d);
         break;
     case HMI_SEEK: {
         if (!s_radio_ok) {
@@ -364,8 +386,11 @@ void on_encoder(int d)
     }
     case HMI_WIFIAPP:
         s_nav_ms = now;
-        s_wifi_cursor = wrap(s_wifi_cursor + d, 4);
-        wifi_app_draw();
+        wifi_app_move(d);
+        break;
+    case HMI_WIFI_SAVED:
+        s_nav_ms = now;
+        wifi_saved_move(d);
         break;
     case HMI_SCANNING:
         break;
@@ -562,6 +587,10 @@ void on_button(bool long_press)
         }
         return;
     }
+    if (s_hmi == HMI_FILES_VIEW) {
+        files_view_back();
+        return;
+    }
     if (s_hmi == HMI_ADDONS) {
         if (long_press) {
             shell_return();
@@ -592,9 +621,17 @@ void on_button(bool long_press)
     }
     if (s_hmi == HMI_WIFIAPP) {
         if (long_press) {
-            page_set();
+            wifi_app_long();
         } else {
             wifi_app_action();
+        }
+        return;
+    }
+    if (s_hmi == HMI_WIFI_SAVED) {
+        if (long_press) {
+            wifi_saved_delete();
+        } else {
+            wifi_saved_press();
         }
         return;
     }
@@ -659,6 +696,14 @@ void on_button(bool long_press)
         }
         return;
     }
+    if (s_hmi == HMI_DECODE_CFG) {
+        if (long_press) {
+            shell_return();
+        } else {
+            decode_cfg_press();
+        }
+        return;
+    }
     if (s_ats == ATS_SEEK) {
         ats_cancel();
         return;
@@ -669,6 +714,13 @@ void on_button(bool long_press)
     }
     switch (s_hmi) {
     case HMI_TUNE:
+        if (!long_press && s_vol_osd) {
+            /* 상단 볼륨 슬라이더는 클릭으로도 닫힌다 */
+            s_vol_osd = false;
+            s_nav_ms = now;
+            ui_draw_all(&s_ui);
+            return;
+        }
         if (long_press) {
             /* 길게: 상단 칩 선택을 닫고 5x2 설정 메뉴로 */
             if (s_quick_cursor != 0) {
@@ -696,8 +748,6 @@ void on_button(bool long_press)
         if (long_press) {
             app_back();
         } else {
-            weather_set_mode(1);
-            mark_change();
             open_weather_keypad();
         }
         break;
@@ -760,6 +810,9 @@ void on_button(bool long_press)
     case HMI_ADDONS:
     case HMI_LANG:
     case HMI_LUA:
+    case HMI_DECODE_CFG:
+    case HMI_WIFI_SAVED:
+    case HMI_FILES_VIEW:
         break;
     }
 }

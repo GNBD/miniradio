@@ -115,6 +115,7 @@ void pill(int x, int y, const char *text, int maxw, uint16_t fg, uint16_t bg);
 void bar(int x, int y, int w, int h, int value, int max_value, uint16_t color);
 void wifi_icon(int x, int y, uint16_t color, int bars);
 void draw_status_right(const ui_state_t *s, int right);
+void bt_rune(int x, int y, uint16_t col);
 void draw_header_tabs(ui_tab_t tab, const ui_state_t *s);
 void draw_header_msg(const ui_state_t *s);
 void ui_fmt_freq(const ui_state_t *s, char *num, size_t n, const char **unit);

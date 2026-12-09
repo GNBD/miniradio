@@ -255,13 +255,39 @@ return {
 }
 ```
 
-- 기본 영어/한국어는 내장, `/flash/lang/*.lua` 를 추가하면 Settings ▸ System ▸
-  Language 의 5×2 국기 화면에 함께 나온다.
+- 기본 언어는 **영어**다. 한글은 `ko` 팩을 선택했을 때만 나온다.
+  `/flash/lang/*.lua` 를 추가하면 Settings ▸ System ▸ Language 의 5×2 국기
+  화면에 함께 나온다.
 - 한글은 16×16 비트맵(NanumGothic 기반, OFL)으로 그린다.
+- 부팅 스플래시의 진행 문구는 `boot.loading` 키를 탄다. 영어 기본값은
+  `Loading...`, `ko` 팩에서는 `불러오는 중...` 이다. 언어 설정이 없거나 팩을
+  읽기 전(부트 극초반)에는 영어 기본값 `Loading...` 을 그대로 쓴다.
+
+```lua
+return {
+  ["boot.loading"] = "불러오는 중...",
+}
+```
 
 ---
 
-## 10. 참고
+## 10. 웹 파일 API (`/api/files`)
+
+STA/AP 로 접속한 웹 UI 에서 `/flash` 를 그대로 다룬다.
+
+| 요청 | 하는 일 |
+|---|---|
+| `GET /api/files?path=/flash/addons` | 폴더 목록 JSON (`name`, `dir`, `size`) |
+| `POST /api/files/upload?path=/flash/addons/x.lua` | 본문을 파일로 저장 (스트리밍, 최대 256 KiB) |
+| `GET /api/files/download?path=/flash/decode/cw-....txt` | 파일 내려받기 |
+| `DELETE /api/files?path=/flash/addons/x.lua` | 파일/폴더 삭제 |
+
+- `/files` 페이지에 업로드·목록·내려받기·삭제 UI 가 있다.
+- `/flash/web/index.html` 이 있으면 `/` 가 기본 페이지 대신 그 파일을 서빙하고,
+  `/flash/web/` 의 정적 파일은 `/web/<이름>` 으로 열린다. 즉 웹 UI 자체를
+  LittleFS 로 바꿔 끼울 수 있다.
+
+## 11. 참고
 
 - 애드온 태스크 우선순위는 UI 보다 낮고, 앱 하나 + 백그라운드 4개까지 동시에 돈다.
 - 오류로 끝나면 첫 줄을 토스트와 시리얼 로그로 남긴다.

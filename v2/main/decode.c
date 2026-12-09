@@ -20,6 +20,9 @@
 
 #include "app.h"
 #include "decode.h"
+#include "flashfs.h"
+#include "storage.h"
+#include "esp_heap_caps.h"
 
 #define DECODE_FS        8000
 #define DECODE_BLOCK     176
@@ -46,6 +49,53 @@ static char s_text[256];
 static int  s_text_len;
 static int  s_level;
 static bool s_changed;
+
+/* ---- Decode Settings ---- */
+static bool s_auto_wifi_off = true;
+static bool s_autosave = true;
+static char s_last_saved[40];
+
+void decode_opts_load(void)
+{
+    uint8_t v = 0;
+    if (storage_load_decode_opts(&v) == ESP_OK) {
+        s_auto_wifi_off = (v & 1) != 0;
+        s_autosave = (v & 2) != 0;
+    }
+}
+
+static void decode_opts_save(void)
+{
+    uint8_t v = (uint8_t)((s_auto_wifi_off ? 1 : 0) | (s_autosave ? 2 : 0));
+    storage_save_decode_opts(v);
+}
+
+bool decode_auto_wifi_off(void)
+{
+    return s_auto_wifi_off;
+}
+
+void decode_set_auto_wifi_off(bool on)
+{
+    s_auto_wifi_off = on;
+    decode_opts_save();
+}
+
+bool decode_autosave(void)
+{
+    return s_autosave;
+}
+
+void decode_set_autosave(bool on)
+{
+    s_autosave = on;
+    decode_opts_save();
+}
+
+const char *decode_last_saved(void)
+{
+    return s_last_saved;
+}
 
 static bool s_cw_key;
 static int  s_cw_mark_ms;
@@ -388,7 +438,7 @@ void decode_start(void)
         return;
     }
     s_wifi_prev = s_wifi_mode;
-    if (s_wifi_prev != 0) {
+    if (s_auto_wifi_off && s_wifi_prev != 0) {
         wifi_off();
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -414,12 +464,17 @@ void decode_stop(void)
     if (!s_running) {
         return;
     }
+    if (s_autosave) {
+        decode_save_now();
+    }
     s_running = false;
     adc_close();
-    if (s_wifi_prev == 1) {
-        wifi_start_ap();
-    } else if (s_wifi_prev == 2) {
-        wifi_sta_connect();
+    if (s_auto_wifi_off) {
+        if (s_wifi_prev == 1) {
+            wifi_start_ap();
+        } else if (s_wifi_prev == 2) {
+            wifi_sta_connect();
+        }
     }
     s_wifi_prev = 0;
 }
@@ -538,4 +593,180 @@ int decode_level(void)
 const char *decode_text(void)
 {
     return s_text;
+}
+
+/* ---------------------------------------------------------- LittleFS 저장 */
+
+static void save_stamp(char *out, size_t n)
+{
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0;
+    local_datetime(&y, &mo, &d, &h, &mi);
+    if (y < 2020) {
+        snprintf(out, n, "uptime-%lu", (unsigned long)(now_ms() / 1000));
+        return;
+    }
+    snprintf(out, n, "%04d%02d%02d-%02d%02d%02d", y, mo, d, h, mi,
+             (int)((now_ms() / 1000) % 60));
+}
+
+static uint32_t crc_calc(const uint8_t *p, size_t n)
+{
+    return flashfs_crc(p, n);
+}
+
+static uint32_t adler32_calc(const uint8_t *p, size_t n)
+{
+    uint32_t a = 1, b = 0;
+    for (size_t i = 0; i < n; ++i) {
+        a = (a + p[i]) % 65521u;
+        b = (b + a) % 65521u;
+    }
+    return (b << 16) | a;
+}
+
+static size_t put_chunk(uint8_t *out, const char *type, const uint8_t *data,
+                        size_t len)
+{
+    size_t o = 0;
+    uint32_t l = (uint32_t)len;
+    out[o++] = (uint8_t)(l >> 24);
+    out[o++] = (uint8_t)(l >> 16);
+    out[o++] = (uint8_t)(l >> 8);
+    out[o++] = (uint8_t)l;
+    memcpy(out + o, type, 4);
+    o += 4;
+    if (len) {
+        memcpy(out + o, data, len);
+        o += len;
+    }
+    uint32_t c = crc_calc(out + 4, o - 4);
+    out[o++] = (uint8_t)(c >> 24);
+    out[o++] = (uint8_t)(c >> 16);
+    out[o++] = (uint8_t)(c >> 8);
+    out[o++] = (uint8_t)c;
+    return o;
+}
+
+/* 8비트 회색조 PNG (zlib stored 블록). PSRAM 버퍼에 만든 뒤 LittleFS 로. */
+static bool save_sstv_png(const char *name)
+{
+    const int w = SSTV_W;
+    const int h = SSTV_H;
+    size_t raw_sz = (size_t)h * (size_t)(w + 1);
+    size_t cap = raw_sz + 512 + 2048;
+    uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!buf) {
+        buf = (uint8_t *)malloc(cap);
+    }
+    if (!buf) {
+        return false;
+    }
+    uint8_t *raw = buf;
+    for (int y = 0; y < h; ++y) {
+        raw[y * (w + 1)] = 0;   /* filter: none */
+        memcpy(raw + y * (w + 1) + 1, &s_sstv_img[y][0], (size_t)w);
+    }
+    /* zlib stream (stored) → IDAT */
+    uint8_t *z = buf + raw_sz;
+    size_t zo = 0;
+    z[zo++] = 0x78;
+    z[zo++] = 0x01;
+    size_t off = 0;
+    while (off < raw_sz) {
+        size_t blk = raw_sz - off;
+        if (blk > 65535) {
+            blk = 65535;
+        }
+        bool last = (off + blk >= raw_sz);
+        z[zo++] = last ? 1 : 0;
+        z[zo++] = (uint8_t)blk;
+        z[zo++] = (uint8_t)(blk >> 8);
+        z[zo++] = (uint8_t)~blk;
+        z[zo++] = (uint8_t)(~blk >> 8);
+        memcpy(z + zo, raw + off, blk);
+        zo += blk;
+        off += blk;
+    }
+    uint32_t ad = adler32_calc(raw, raw_sz);
+    z[zo++] = (uint8_t)(ad >> 24);
+    z[zo++] = (uint8_t)(ad >> 16);
+    z[zo++] = (uint8_t)(ad >> 8);
+    z[zo++] = (uint8_t)ad;
+
+    /* PNG 한 덩어리로 합치기: 서명 + IHDR + IDAT + IEND */
+    uint8_t *png = z + zo;
+    uint8_t *p = png;
+    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    memcpy(p, sig, 8);
+    p += 8;
+    uint8_t ihdr[13] = {0};
+    ihdr[0] = (uint8_t)(w >> 24);
+    ihdr[1] = (uint8_t)(w >> 16);
+    ihdr[2] = (uint8_t)(w >> 8);
+    ihdr[3] = (uint8_t)w;
+    ihdr[4] = (uint8_t)(h >> 24);
+    ihdr[5] = (uint8_t)(h >> 16);
+    ihdr[6] = (uint8_t)(h >> 8);
+    ihdr[7] = (uint8_t)h;
+    ihdr[8] = 8;    /* bit depth */
+    ihdr[9] = 0;    /* grayscale */
+    p += put_chunk(p, "IHDR", ihdr, sizeof(ihdr));
+    p += put_chunk(p, "IDAT", z, zo);
+    p += put_chunk(p, "IEND", NULL, 0);
+    size_t total = (size_t)(p - png);
+
+    bool ok = flashfs_write_file(name, (const char *)png, total, false);
+    heap_caps_free(buf);
+    return ok;
+}
+
+bool decode_save_now(void)
+{
+    if (!flashfs_ready()) {
+        return false;
+    }
+    flashfs_mkdir("decode");
+    char stamp[32];
+    char path[64];
+    save_stamp(stamp, sizeof(stamp));
+    bool sstv = (s_mode == DECODE_MODE_SSTV);
+    if (sstv) {
+        if (s_sstv_filled <= 0) {
+            return false;
+        }
+        snprintf(path, sizeof(path), "decode/sstv-%s.png", stamp);
+        if (!save_sstv_png(path)) {
+            return false;
+        }
+    } else {
+        if (s_text_len <= 0) {
+            return false;
+        }
+        char hdr[96];
+        int hl = snprintf(hdr, sizeof(hdr),
+                          "miniradio decode %s  GPIO %d\n\n",
+                          decode_mode_str(), s_gpio);
+        snprintf(path, sizeof(path), "decode/%s-%s.txt",
+                 (s_mode == DECODE_MODE_CW) ? "cw" : "rtty", stamp);
+        char *body = (char *)heap_caps_malloc((size_t)hl + strlen(s_text) + 2,
+                                             MALLOC_CAP_SPIRAM);
+        if (!body) {
+            body = (char *)malloc((size_t)hl + strlen(s_text) + 2);
+        }
+        if (!body) {
+            return false;
+        }
+        memcpy(body, hdr, (size_t)hl);
+        memcpy(body + hl, s_text, strlen(s_text));
+        body[hl + strlen(s_text)] = '\n';
+        bool ok = flashfs_write_file(path, body, (size_t)hl + strlen(s_text) + 1,
+                                     false);
+        heap_caps_free(body);
+        if (!ok) {
+            return false;
+        }
+    }
+    const char *base = strrchr(path, '/');
+    snprintf(s_last_saved, sizeof(s_last_saved), "%s", base ? base + 1 : path);
+    return true;
 }

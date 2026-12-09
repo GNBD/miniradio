@@ -29,6 +29,60 @@ static const char *TAG = "radio";
    ATS-mini enables it for AM; kept runtime-switchable for A/B tests. */
 static bool s_am_line_filter = true;
 
+/* ------------------------------------------------------------ FM Hi-Cut */
+static uint8_t s_fm_hicut;   /* 0=Off, 1..6 = 2/4/6/7/9/11 kHz */
+
+static const uint16_t HICUT_HZ[7] = {0, 2000, 4000, 6000, 7000, 9000, 11000};
+
+void radio_hicut_load(void)
+{
+    uint8_t v = 0;
+    if (storage_load_hicut(&v) == ESP_OK && v <= 6) {
+        s_fm_hicut = v;
+    }
+}
+
+int radio_hicut(void)
+{
+    return (int)s_fm_hicut;
+}
+
+void radio_hicut_apply(void)
+{
+    if (!s_powered || s_radio.func != SI4732_FUNC_FM) {
+        return;
+    }
+    uint16_t hz = HICUT_HZ[s_fm_hicut <= 6 ? s_fm_hicut : 0];
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_CUTOFF_FREQ, hz);
+    if (hz == 0) {
+        return;
+    }
+    /* 컷오프 주변을 부드럽게: 블렌드 시작/끝과 임계값 (AN332 권장값) */
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_BLEND_START, 0x0000);
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_BLEND_END, hz);
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_HIGH_CUT_THRESHOLD,
+                        0x0000);
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_MID_CUT_THRESHOLD,
+                        0x0000);
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_LOW_CUT_THRESHOLD,
+                        0x0000);
+    si4732_set_property(&s_radio, SI4732_PROP_FM_HICUT_MUTE_THRESHOLD,
+                        0x0000);
+}
+
+void radio_set_hicut(int stage)
+{
+    if (stage < 0) {
+        stage = 0;
+    }
+    if (stage > 6) {
+        stage = 6;
+    }
+    s_fm_hicut = (uint8_t)stage;
+    storage_save_hicut(s_fm_hicut);
+    radio_hicut_apply();
+}
+
 bool radio_am_line_filter(void)
 {
     return s_am_line_filter;
@@ -226,6 +280,7 @@ esp_err_t radio_ensure_mode(void)
     }
     if (func == SI4732_FUNC_FM) {
         si4732_set_fm_bandwidth(&s_radio, s_bw[0]);
+        radio_hicut_apply();
     } else {
         si4732_set_am_bandwidth(&s_radio, (si4732_am_bandwidth_t)s_bw[1],
                                 s_am_line_filter);
@@ -931,6 +986,7 @@ const char *const RM_LABELS[RM_COUNT] = {
     "SEEK", "SCAN", "ATS",
     "FAVORITES", "RDS", "STEREO", "DEEMPH",
     "VOLUME", "AGC", "RF GAIN", "AVC", "SOFTMUTE", "SQUELCH",
+    "HI-CUT",
     "MOD A", "MOD B", "MOD C", "MOD D",
     "MOD E", "MOD F", "MOD G", "MOD H",
     "SETTINGS", "MORE"

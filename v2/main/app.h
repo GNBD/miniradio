@@ -53,6 +53,7 @@ enum {
     RM_FAV, RM_RDS, RM_STEREO, RM_DEEMPH,
     /* 오디오 */
     RM_VOLUME, RM_AGC, RM_RFGAIN, RM_AVC, RM_SOFTMUTE, RM_LINEFLT, RM_SQUELCH,
+    RM_HICUT,
     /* 모드 슬롯 (NEWPROJECT 규칙이 연결되는 UI 요소) */
     RM_MOD_A, RM_MOD_B, RM_MOD_C, RM_MOD_D,
     RM_MOD_E, RM_MOD_F, RM_MOD_G, RM_MOD_H,
@@ -96,7 +97,8 @@ typedef enum {
     HMI_EIBI_DL, HMI_EIBI_CONFIRM, HMI_EIBI_VIEW, HMI_SPLASH, HMI_ABOUT,
     HMI_BLE_RST_CONFIRM,
     HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT,
-    HMI_FILES, HMI_FILES_CONFIRM, HMI_ADDONS, HMI_LANG, HMI_LUA
+    HMI_FILES, HMI_FILES_CONFIRM, HMI_ADDONS, HMI_LANG, HMI_LUA,
+    HMI_DECODE_CFG, HMI_WIFI_SAVED, HMI_FILES_VIEW
 } hmi_t;
 
 /* 퀵 메뉴 동작 */
@@ -289,6 +291,7 @@ extern uint32_t s_change_ms;
 extern bool     s_dirty;
 extern uint32_t s_vol_ms;
 extern bool     s_vol_from_menu;
+extern bool     s_vol_osd;
 extern int      s_home_sel;
 extern int      s_mm_cursor;
 extern char     s_weather_location[48];
@@ -417,6 +420,10 @@ void open_splash_app(void);
 void open_splash_keypad(int welcome);
 void open_about(void);
 void about_page_move(int dir);
+void about_tick(uint32_t now);
+int  theme_count(void);
+const char *theme_name(int idx);
+void theme_apply_index(int idx);
 esp_err_t radio_ensure_mode(void);
 esp_err_t radio_tune(void);
 esp_err_t radio_apply(void);
@@ -449,6 +456,10 @@ bool radio_am_nb(void);
 int radio_nb_probe_result(void);      /* -1=미실행, 0=미지원, 1=지원 */
 esp_err_t radio_set_am_nb(bool on);
 esp_err_t radio_nb_probe(void);
+void radio_hicut_load(void);
+void radio_hicut_apply(void);
+int  radio_hicut(void);
+void radio_set_hicut(int stage);
 int preset_index_for_freq(uint32_t freq, int band);
 int ats_index_for_freq(uint32_t freq, int band);
 const char *preset_name_at(int idx);

@@ -160,6 +160,7 @@ uint32_t s_change_ms;
 bool s_dirty;
 uint32_t s_vol_ms;
 bool     s_vol_from_menu;
+bool     s_vol_osd;
 int      s_home_sel;
 int      s_mm_cursor;
 char     s_weather_location[48];

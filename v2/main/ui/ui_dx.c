@@ -291,6 +291,36 @@ static void hero_rds_line(const ui_state_t *s)
     }
 }
 
+/* 히어로 카드 구석의 AFC 상태: 초록=락, 빨강=동작 중, "No"=이 모드 미지원.
+   값은 하단 상태줄과 같은 s->rsq.afc_rail 에서 읽는다. */
+static void hero_afc_badge(const ui_state_t *s)
+{
+    int state;
+    if (s->mode != RADIO_MODE_FM || !s->have_rsq) {
+        state = 0;
+    } else {
+        state = s->rsq.afc_rail ? 2 : 1;
+    }
+    const int right = HERO_X + HERO_W - 14;
+    const int y = HERO_Y + HERO_H - 15;
+
+    if (state == 0) {
+        int w = display_text_width("AFC No", DISPLAY_FONT_TINY) + 10;
+        display_fill_round_rect((int16_t)(right - w), (int16_t)y,
+                                (uint16_t)w, 12, 6, UI_CELL);
+        display_draw_text((int16_t)(right - 5), (int16_t)(y + 3), "AFC No",
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_CELL,
+                          DISPLAY_DATUM_TR);
+        return;
+    }
+    display_draw_text((int16_t)(right - 13), (int16_t)(y + 3), "AFC",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
+                      DISPLAY_DATUM_TR);
+    uint16_t col = (state == 1) ? UI_OK : UI_RED;
+    display_fill_round_rect((int16_t)(right - 8), (int16_t)(y + 3), 10, 10, 5,
+                            col);
+}
+
 void ui_asset_freq(const ui_state_t *s)
 {
     if (ui_custom_active()) {
@@ -319,6 +349,7 @@ void ui_asset_freq(const ui_state_t *s)
                       DISPLAY_DATUM_TL);
 
     hero_rds_line(s);
+    hero_afc_badge(s);
 }
 
 void ui_asset_status(const ui_state_t *s)

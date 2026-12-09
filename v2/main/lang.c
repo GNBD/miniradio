@@ -120,6 +120,11 @@ static const kv_t KR[] = {
     {"Power save", "절전"}, {"Lower clock and light", "클럭과 밝기 낮추기"},
 
     {"Decoder", "디코더"}, {"CW / RTTY / SSTV", "CW / RTTY / SSTV"},
+    {"Decode Settings", "디코드 설정"},
+    {"Input, save and Wi-Fi", "입력·저장·Wi-Fi"},
+    {"Back", "뒤로"}, {"Go to Radio", "라디오로"},
+    {"RDS", "RDS"}, {"Radio text data", "라디오 텍스트"},
+    {"Hi-Cut", "하이컷"}, {"FM high cut", "FM 고음 컷"},
     {"Large clock display", "큰 시계 화면"},
     {"Forecast for your place", "내 위치 예보"},
 
@@ -146,6 +151,7 @@ static const kv_t KR[] = {
      "돌리기: 켜기/끄기   누르기: 실행   길게: 뒤로"},
     {"Free", "여유"}, {"Used", "사용"},
     {"Loading...", "불러오는 중..."},
+    {"boot.loading", "불러오는 중..."},
 };
 
 #define KR_N ((int)(sizeof(KR) / sizeof(KR[0])))

@@ -13,6 +13,8 @@ extern "C" {
 
 void weather_open(void);
 void weather_poll(void);
+void weather_page_move(int d);
+void weather_refresh(void);
 void weather_redraw(void);
 void weather_location_changed(void);
 void weather_set_mode(int mode);

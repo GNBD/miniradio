@@ -23,7 +23,7 @@ extern "C" {
 #define STORAGE_NS        "miniradio"
 
 #define STORAGE_PRESET_SLOTS 99
-#define STORAGE_ATS_SLOTS    50
+#define STORAGE_ATS_SLOTS    99
 #define STORAGE_BAND_MEM     16
 
 typedef struct {
@@ -211,6 +211,14 @@ esp_err_t storage_save_setup_done(bool done);
 /** @brief FM RF LNA 이득 로드/저장 (0=AUTO, 1..27 = LNA 인덱스+1) */
 esp_err_t storage_load_rf_gain(uint8_t *out);
 esp_err_t storage_save_rf_gain(uint8_t value);
+
+/** @brief FM Hi-Cut 단계 로드/저장 (0=Off, 1..6 = 2k..11k) */
+esp_err_t storage_load_hicut(uint8_t *out);
+esp_err_t storage_save_hicut(uint8_t value);
+
+/** @brief 디코더 옵션 (bit0 Auto Wi-Fi Off, bit1 Auto-save) */
+esp_err_t storage_load_decode_opts(uint8_t *out);
+esp_err_t storage_save_decode_opts(uint8_t value);
 
 /** @brief 날씨 지역 문자열 로드 */
 esp_err_t storage_load_weather_location(char *out, size_t n);

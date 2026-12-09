@@ -64,6 +64,7 @@
 #include "weather.h"
 #include "hmi.h"
 #include "ui_shell.h"
+#include "wifi_ui.h"
 #include "addons.h"
 #include "lang.h"
 #include "console.h"
@@ -831,11 +832,13 @@ void app_main(void)
     if (storage_load_weather_location(s_weather_location,
                                       sizeof(s_weather_location)) != ESP_OK ||
         s_weather_location[0] == '\0') {
-        snprintf(s_weather_location, sizeof(s_weather_location), "Seoul");
+        snprintf(s_weather_location, sizeof(s_weather_location), "POHANG");
     }
     storage_settings_t settings;
     esp_err_t settings_err = storage_load_settings(&settings);
     restore_settings(&settings);
+    radio_hicut_load();
+    decode_opts_load();
     /* 저장된 클럭을 부팅 시점에 실제로 적용한다.
        (restore_settings는 값만 복원하고 하드웨어에는 반영하지 않는다) */
     if (cpu_apply(s_cpu_mhz) != ESP_OK) {
@@ -1193,15 +1196,25 @@ void app_main(void)
         }
         battery_poll(now);
         weather_poll();
+        about_tick(now);
+        if (s_vol_osd &&
+            (s_quick_cursor != 5 || (now - s_vol_ms) > 1800u ||
+             (s_hmi != HMI_TUNE && s_hmi != HMI_VOL))) {
+            s_vol_osd = false;
+            if (s_hmi == HMI_TUNE) {
+                ui_draw_all(&s_ui);
+            }
+        }
 
         if (s_scan_running && s_scan_done) {
             s_scan_running = false;
             if (s_hmi == HMI_SCANNING) {
                 open_scan_list();
             } else {
-                build_scan_arrays();
+                wifi_scan_settled();
             }
         }
+        wifi_app_tick(now);
         if (s_wifi_got_ip) {
             s_wifi_got_ip = false;
             if (s_hmi == HMI_WIFIAPP || s_hmi == HMI_SCANNING ||

@@ -261,16 +261,30 @@ void draw_status_right(const ui_state_t *s, int right)
         cursor = gx - 6;
     }
 
-    /* BLE: 끊김=빨강, 연결=초록 */
+    /* BLE: 메뉴 타일과 같은 대칭 블루투스 룬. 끊김=빨강, 연결=초록 */
     if (s_ble_on) {
         uint16_t bc = (s_ble_state == 2) ? UI_OK : UI_RED;
-        int tw = display_text_width("BLE", DISPLAY_FONT_TINY);
-        int bx = cursor - tw;
+        int bx = cursor - 9;
         if (bx >= 0) {
-            display_draw_text((int16_t)bx, 7, "BLE", DISPLAY_FONT_TINY,
-                              bc, UI_BG, DISPLAY_DATUM_TL);
+            bt_rune(bx, 11, bc);
         }
     }
+}
+
+/* 9x11 대칭 블루투스 룬 (메뉴 아이콘과 같은 모양을 축소) */
+void bt_rune(int x, int y, uint16_t col)
+{
+    int cx = x + 3;
+    display_draw_line((int16_t)cx, (int16_t)(y - 5), (int16_t)cx,
+                      (int16_t)(y + 5), col);
+    display_draw_line((int16_t)cx, (int16_t)(y - 5), (int16_t)(cx + 4),
+                      (int16_t)(y - 2), col);
+    display_draw_line((int16_t)(cx + 4), (int16_t)(y - 2), (int16_t)cx,
+                      (int16_t)(y + 1), col);
+    display_draw_line((int16_t)cx, (int16_t)(y + 1), (int16_t)(cx + 4),
+                      (int16_t)(y + 3), col);
+    display_draw_line((int16_t)(cx + 4), (int16_t)(y + 3), (int16_t)cx,
+                      (int16_t)(y + 5), col);
 }
 
 void draw_header_tabs(ui_tab_t tab, const ui_state_t *s)
@@ -286,7 +300,7 @@ void draw_header_tabs(ui_tab_t tab, const ui_state_t *s)
             display_fill_round_rect(5, 4, 2, 9, 1, UI_ACC);
         }
         if (s->clock[0]) {
-            display_draw_text(12, 0, s->clock, DISPLAY_FONT_SMALL, UI_FG,
+            display_draw_text(12, 6, s->clock, DISPLAY_FONT_TINY, UI_FG,
                               UI_BG, DISPLAY_DATUM_TL);
         }
         if (s->save_active) {
@@ -371,7 +385,7 @@ static void theme_set_basic(uint16_t bg, uint16_t panel, uint16_t hl,
 
 void ui_theme_set(int theme)
 {
-    switch (theme > 5 ? 0 : theme) {
+    switch (theme < 0 || theme > 9 ? 0 : theme) {
     case 1:  /* BLACK: true black + white, no colour */
         theme_set_basic(C8(0, 0, 0), C8(10, 10, 10), C8(20, 20, 20),
                         C8(38, 38, 38), C8(16, 16, 16), C8(40, 40, 40),
@@ -403,6 +417,30 @@ void ui_theme_set(int theme)
                         C8(60, 255, 120), C8(140, 255, 170), C8(200, 255, 120),
                         C8(90, 255, 130), C8(230, 200, 60), C8(255, 90, 60),
                         C8(90, 255, 130));
+        break;
+    case 7:  /* BLUE: deep navy surface, cyan accent */
+        theme_set_basic(C8(6, 12, 26), C8(16, 28, 52), C8(26, 44, 78),
+                        C8(20, 70, 120), C8(22, 38, 68), C8(38, 62, 100),
+                        C8(38, 62, 100), C8(235, 244, 255), C8(130, 160, 200),
+                        C8(64, 196, 255), C8(150, 226, 255), C8(255, 200, 70),
+                        C8(70, 220, 160), C8(255, 176, 60), C8(255, 96, 90),
+                        C8(64, 196, 255));
+        break;
+    case 8:  /* AMBER: warm charcoal, amber accent */
+        theme_set_basic(C8(20, 16, 10), C8(38, 30, 20), C8(58, 46, 30),
+                        C8(80, 56, 16), C8(46, 36, 22), C8(78, 62, 40),
+                        C8(78, 62, 40), C8(255, 240, 214), C8(178, 156, 126),
+                        C8(255, 176, 40), C8(255, 214, 120), C8(255, 210, 90),
+                        C8(140, 220, 120), C8(255, 160, 50), C8(255, 90, 70),
+                        C8(255, 176, 40));
+        break;
+    case 9:  /* CORAL: slate surface, coral accent */
+        theme_set_basic(C8(18, 20, 24), C8(32, 36, 42), C8(48, 54, 62),
+                        C8(74, 44, 48), C8(40, 44, 50), C8(66, 72, 80),
+                        C8(66, 72, 80), C8(255, 244, 240), C8(168, 164, 168),
+                        C8(255, 112, 96), C8(255, 168, 150), C8(255, 196, 90),
+                        C8(110, 214, 160), C8(255, 168, 90), C8(255, 90, 90),
+                        C8(120, 178, 255));
         break;
     case 3:  /* LIGHT (explicit) */
     default: /* OFF / default: light surface, white cards, blue accent */

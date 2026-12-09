@@ -73,6 +73,12 @@ static void path_of(int idx, char *out, size_t n)
     }
 }
 
+static bool entry_is_txt(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 4 && strcasecmp(name + n - 4, ".txt") == 0;
+}
+
 static bool entry_is_lua(const char *name)
 {
     size_t n = strlen(name);
@@ -321,6 +327,10 @@ void files_press(void)
         return;
     }
     const char *name = s_list[s_cur - base].name;
+    if (entry_is_txt(name)) {
+        files_view_open(path);
+        return;
+    }
     if (entry_is_lua(name)) {
         if (addons_run_path(path)) {
             s_hmi = HMI_LUA;
@@ -334,6 +344,97 @@ void files_press(void)
     }
     toast("NOT RUNNABLE");
     files_draw();
+}
+
+/* ------------------------------------------------------------ 텍스트 보기 */
+
+#define VIEW_ROWS 7
+#define VIEW_COLS 44
+static char s_view_buf[4096];
+static char s_view_name[48];
+static int  s_view_lines;
+static int  s_view_page;
+
+static void view_layout(void)
+{
+    s_view_lines = 0;
+    int n = (int)strlen(s_view_buf);
+    /* 44자 단위로 잘라 줄 목록을 만든다 (줄바꿈은 공백으로) */
+    for (int i = 0; i < n; i += VIEW_COLS) {
+        int len = n - i;
+        if (len > VIEW_COLS) {
+            len = VIEW_COLS;
+        }
+        for (int k = 0; k < len; ++k) {
+            if (s_view_buf[i + k] == '\n' || s_view_buf[i + k] == '\r') {
+                s_view_buf[i + k] = ' ';
+            }
+        }
+        ++s_view_lines;
+    }
+}
+
+void files_view_draw(void)
+{
+    display_fill_screen(UI_BG);
+    ui_page_header(s_view_name, "/flash");
+    int pages = (s_view_lines + VIEW_ROWS - 1) / VIEW_ROWS;
+    if (pages < 1) {
+        pages = 1;
+    }
+    for (int i = 0; i < VIEW_ROWS; ++i) {
+        int ln = s_view_page * VIEW_ROWS + i;
+        if (ln >= s_view_lines) {
+            break;
+        }
+        int y = 24 + i * 20;
+        char buf[VIEW_COLS + 1];
+        memcpy(buf, s_view_buf + ln * VIEW_COLS, VIEW_COLS);
+        buf[VIEW_COLS] = '\0';
+        char *nl = strchr(buf, '\0');
+        (void)nl;
+        display_draw_text(8, (int16_t)y, buf, DISPLAY_FONT_TINY, UI_FG, UI_BG,
+                          DISPLAY_DATUM_TL);
+    }
+    char foot[24];
+    snprintf(foot, sizeof(foot), "%d/%d", s_view_page + 1, pages);
+    display_draw_text(UI_W - 8, UI_H - 10, foot, DISPLAY_FONT_TINY, UI_ACC_HI,
+                      UI_BG, DISPLAY_DATUM_TR);
+    display_draw_text(8, UI_H - 10, "turn: page   hold: back",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
+}
+
+void files_view_open(const char *path)
+{
+    s_view_buf[0] = '\0';
+    size_t len = 0;
+    if (!flashfs_read_file(path, s_view_buf, sizeof(s_view_buf), &len)) {
+        toast("READ FAILED");
+        files_draw();
+        return;
+    }
+    const char *base = strrchr(path, '/');
+    snprintf(s_view_name, sizeof(s_view_name), "%s", base ? base + 1 : path);
+    s_view_page = 0;
+    view_layout();
+    s_hmi = HMI_FILES_VIEW;
+    s_nav_ms = now_ms();
+    files_view_draw();
+}
+
+void files_view_move(int d)
+{
+    int pages = (s_view_lines + VIEW_ROWS - 1) / VIEW_ROWS;
+    if (pages < 1) {
+        return;
+    }
+    s_view_page = (s_view_page + d + pages) % pages;
+    files_view_draw();
+}
+
+void files_view_back(void)
+{
+    files_open(0);
 }
 
 void files_confirm_move(int d)

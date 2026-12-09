@@ -38,6 +38,8 @@ static esp_err_t store_open(nvs_open_mode_t mode, nvs_handle_t *h)
 #define KEY_BATTCAL  "battcal"
 #define KEY_SETUP    "setup"
 #define KEY_RFGAIN   "rfag"
+#define KEY_HICUT    "hicut"
+#define KEY_DECOPT   "decopt"
 #define KEY_QUICK    "quickcfg"
 #define KEY_BSTEP    "bandstep"
 #define KEY_NAMES    "pnames"
@@ -537,6 +539,56 @@ esp_err_t storage_save_weather_location(const char *location)
     nvs_handle_t handle;
     ESP_RETURN_ON_ERROR(store_open(NVS_READWRITE, &handle), TAG, "nvs open");
     esp_err_t err = nvs_set_str(handle, KEY_WXLOC, location);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t storage_load_hicut(uint8_t *out)
+{
+    ESP_RETURN_ON_FALSE(out, ESP_ERR_INVALID_ARG, TAG, "bad out");
+    *out = 0;
+    nvs_handle_t handle;
+    if (store_open(NVS_READONLY, &handle) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    esp_err_t err = nvs_get_u8(handle, KEY_HICUT, out);
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t storage_save_hicut(uint8_t value)
+{
+    nvs_handle_t handle;
+    ESP_RETURN_ON_ERROR(store_open(NVS_READWRITE, &handle), TAG, "nvs open");
+    esp_err_t err = nvs_set_u8(handle, KEY_HICUT, (value <= 6u) ? value : 0u);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t storage_load_decode_opts(uint8_t *out)
+{
+    ESP_RETURN_ON_FALSE(out, ESP_ERR_INVALID_ARG, TAG, "bad out");
+    *out = 0;
+    nvs_handle_t handle;
+    if (store_open(NVS_READONLY, &handle) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    esp_err_t err = nvs_get_u8(handle, KEY_DECOPT, out);
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t storage_save_decode_opts(uint8_t value)
+{
+    nvs_handle_t handle;
+    ESP_RETURN_ON_ERROR(store_open(NVS_READWRITE, &handle), TAG, "nvs open");
+    esp_err_t err = nvs_set_u8(handle, KEY_DECOPT, value);
     if (err == ESP_OK) {
         err = nvs_commit(handle);
     }

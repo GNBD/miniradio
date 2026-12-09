@@ -104,144 +104,253 @@ void ui_draw_clock(const ui_state_t *s)
                       DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
 }
 
-static void weather_icon(int x, int y, const char *cond)
+/* ------------------------------------------------------- 날씨 애니메이션 */
+
+enum { WX_SUN = 0, WX_CLOUD, WX_RAIN, WX_SNOW, WX_STORM, WX_FOG };
+
+static int wx_kind_of(int code)
 {
-    char c[40] = {0};
-    int n = 0;
-    for (const char *p = cond; p && *p && n < (int)sizeof(c) - 1; ++p) {
-        c[n++] = (char)tolower((unsigned char)*p);
+    if (code == 0 || code == 1) {
+        return WX_SUN;
     }
-    c[n] = '\0';
+    if (code == 2 || code == 3) {
+        return WX_CLOUD;
+    }
+    if (code == 45 || code == 48) {
+        return WX_FOG;
+    }
+    if (code >= 51 && code <= 67) {
+        return (code >= 61) ? WX_RAIN : WX_CLOUD;
+    }
+    if (code >= 71 && code <= 77) {
+        return WX_SNOW;
+    }
+    if (code >= 80 && code <= 82) {
+        return WX_RAIN;
+    }
+    if (code >= 85 && code <= 86) {
+        return WX_SNOW;
+    }
+    if (code >= 95) {
+        return WX_STORM;
+    }
+    return WX_CLOUD;
+}
 
-    bool rain = strstr(c, "rain") || strstr(c, "drizzle") ||
-                strstr(c, "shower");
-    bool snow = strstr(c, "snow") || strstr(c, "sleet");
-    bool storm = strstr(c, "thunder") || strstr(c, "storm");
-    bool fog = strstr(c, "fog") || strstr(c, "mist") || strstr(c, "haze");
-    bool cloud = strstr(c, "cloud") || strstr(c, "overcast") ||
-                 rain || snow || storm;
+static void wx_sun(int cx, int cy, int frame)
+{
+    display_fill_round_rect((int16_t)(cx - 14), (int16_t)(cy - 14), 28, 28, 14,
+                            UI_GOLD);
+    /* 천천히 회전하는 광선 */
+    static const int8_t dirs[8][2] = {
+        {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}
+    };
+    int phase = (frame / 12) & 1;
+    for (int i = 0; i < 8; ++i) {
+        int d = (i + phase) & 7;
+        int x0 = cx + dirs[d][0] * 18;
+        int y0 = cy + dirs[d][1] * 18;
+        int x1 = cx + dirs[d][0] * 26;
+        int y1 = cy + dirs[d][1] * 26;
+        display_draw_line((int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1,
+                          UI_GOLD);
+        display_draw_line((int16_t)(x0 + 1), (int16_t)y0, (int16_t)(x1 + 1),
+                          (int16_t)y1, UI_GOLD);
+    }
+}
 
-    if (!cloud && !fog) {
-        display_fill_round_rect(x + 18, y + 16, 26, 26, 13, UI_GOLD);
-        display_fill_rect(x + 30, y + 4, 2, 8, UI_GOLD);
-        display_fill_rect(x + 30, y + 46, 2, 8, UI_GOLD);
-        display_fill_rect(x + 6, y + 28, 8, 2, UI_GOLD);
-        display_fill_rect(x + 48, y + 28, 8, 2, UI_GOLD);
+static void wx_cloud(int cx, int cy, int drift, uint16_t col)
+{
+    display_fill_round_rect((int16_t)(cx - 26 + drift), (int16_t)(cy + 2), 26,
+                            14, 7, col);
+    display_fill_round_rect((int16_t)(cx - 12 + drift), (int16_t)(cy - 8), 30,
+                            26, 13, col);
+    display_fill_round_rect((int16_t)(cx + 12 + drift), (int16_t)(cy + 2), 20,
+                            14, 7, col);
+}
+
+static void ui_draw_weather_icon(int x, int y, int w, int h, int code,
+                                 int frame)
+{
+    int kind = wx_kind_of(code);
+    int cx = x + w / 2;
+    int cy = y + h / 2 - 2;
+    if (kind == WX_SUN) {
+        wx_sun(cx, cy, frame);
         return;
     }
-
-    if (fog && !rain && !snow && !storm) {
+    if (kind == WX_FOG) {
         for (int i = 0; i < 4; ++i) {
-            display_fill_round_rect(x + 8 + (i % 2) * 4, y + 20 + i * 7,
-                                    38 - (i % 2) * 6, 3, 1, UI_MUTED);
+            int off = ((frame / 6) + i) % 5;
+            display_fill_round_rect((int16_t)(cx - 26 + (off & 1) * 4),
+                                    (int16_t)(cy - 12 + i * 8), 52 - (off & 1) * 8,
+                                    4, 2, UI_MUTED);
         }
         return;
     }
-
-    display_fill_round_rect(x + 8, y + 24, 22, 15, 7, UI_MUTED);
-    display_fill_round_rect(x + 20, y + 14, 26, 25, 12, UI_MUTED);
-    display_fill_round_rect(x + 40, y + 24, 18, 15, 7, UI_MUTED);
-
-    if (rain || snow || storm) {
-        if (storm) {
-            display_fill_rect(x + 28, y + 40, 10, 3, UI_GOLD);
-            display_fill_rect(x + 24, y + 43, 6, 3, UI_GOLD);
-            display_fill_rect(x + 34, y + 46, 10, 3, UI_GOLD);
-        } else if (snow) {
-            for (int i = 0; i < 3; ++i) {
-                display_fill_round_rect(x + 16 + i * 12, y + 43, 4, 4, 2,
-                                        UI_ACC_HI);
-            }
-        } else {
-            for (int i = 0; i < 3; ++i) {
-                display_fill_round_rect(x + 16 + i * 12, y + 42, 3, 9, 1,
-                                        UI_ACC_HI);
-            }
+    /* 구름: 좌우로 살짝 흐른다 */
+    int drift = (frame / 8) % 6;
+    if (drift > 3) {
+        drift = 6 - drift;
+    }
+    drift -= 3;
+    wx_cloud(cx, cy - 4, drift, UI_MUTED);
+    if (kind == WX_RAIN) {
+        for (int i = 0; i < 3; ++i) {
+            int fy = ((frame / 2 + i * 4) % 12);
+            display_fill_round_rect((int16_t)(cx - 16 + i * 12),
+                                    (int16_t)(cy + 10 + fy), 2, 7, 1,
+                                    UI_ACC_HI);
+        }
+    } else if (kind == WX_SNOW) {
+        for (int i = 0; i < 3; ++i) {
+            int fy = ((frame / 4 + i * 5) % 16);
+            display_fill_round_rect((int16_t)(cx - 16 + i * 12),
+                                    (int16_t)(cy + 8 + fy), 4, 4, 2,
+                                    UI_ACC_HI);
+        }
+    } else if (kind == WX_STORM) {
+        display_fill_rect((int16_t)(cx - 2), (int16_t)(cy + 6), 10, 3, UI_GOLD);
+        display_fill_rect((int16_t)(cx - 6), (int16_t)(cy + 9), 6, 3, UI_GOLD);
+        display_fill_rect((int16_t)(cx + 4), (int16_t)(cy + 12), 10, 3,
+                          UI_GOLD);
+        if ((frame % 20) < 3) {
+            display_fill_rect((int16_t)(cx + 2), (int16_t)(cy + 2), 4, 6,
+                              UI_GOLD);
         }
     }
 }
 
+/* --------------------------------------------------------- 날씨 화면 */
+
 void ui_draw_weather(const ui_state_t *s, int state, int page,
-                     const char *city, const char *resolved, const char *temp,
-                     const char *cond, const char *humidity, const char *wind)
+                     const char *city, const char *temp, const char *cond,
+                     const char *feels, const char *humidity, const char *wind,
+                     const wx_hour_t *hours, int nh,
+                     const wx_day_t *days, int nd,
+                     int frame, bool cached)
 {
     display_fill_screen(UI_BG);
 
-    display_fill_round_rect(8, 7, 3, 12, 1, UI_ACC);
-    display_draw_text(16, 6, "WEATHER", DISPLAY_FONT_SMALL, UI_FG, UI_BG,
+    display_fill_round_rect(8, 5, 3, 12, 1, UI_ACC);
+    display_draw_text(16, 7, "WEATHER", DISPLAY_FONT_TINY, UI_FG, UI_BG,
                       DISPLAY_DATUM_TL);
     draw_status_right(s, UI_W);
-    display_fill_rect(0, 26, UI_W, 1, UI_LINE);
 
-    /* 도시 라벨: 앞에 작은 점 액센트 */
     if (city && city[0]) {
-        char citybuf[40];
-        fit_text(citybuf, sizeof(citybuf), city, DISPLAY_FONT_TINY, 210);
-        int cw = display_text_width(citybuf, DISPLAY_FONT_TINY);
-        int cx = UI_W / 2 - cw / 2;
-        display_fill_round_rect(cx - 12, 34, 5, 5, 2, UI_ACC);
-        display_draw_text(cx, 30, citybuf, DISPLAY_FONT_TINY, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TL);
+        char cb[40];
+        fit_text(cb, sizeof(cb), city, DISPLAY_FONT_TINY, 200);
+        display_draw_text(16, 20, cb, DISPLAY_FONT_TINY, UI_ACC_HI, UI_BG,
+                          DISPLAY_DATUM_TL);
     }
-
-    /* 좌: 아이콘 카드 / 우: 수치 카드 */
-    panel(16, 42, 96, 92, 14, UI_PANEL, UI_LINE);
-    panel(120, 42, 184, 92, 14, UI_PANEL, UI_LINE);
+    if (cached) {
+        display_draw_text(UI_W - 8, 20, "CACHED", DISPLAY_FONT_TINY, UI_WARN,
+                          UI_BG, DISPLAY_DATUM_TR);
+    }
+    display_fill_rect(0, 31, UI_W, 1, UI_LINE);
 
     if (state == 0) {
-        weather_icon(34, 62, "cloud");
-        display_draw_text(212, 58, "LOADING", DISPLAY_FONT_SMALL, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-        display_draw_text(212, 88, "FETCHING DATA", DISPLAY_FONT_TINY,
-                          UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+        panel(8, 38, 96, 88, 14, UI_PANEL, UI_LINE);
+        ui_draw_weather_icon(8, 38, 96, 88, 3, frame);
+        display_draw_text(120, 58, "LOADING", DISPLAY_FONT_SMALL, UI_ACC_HI,
+                          UI_BG, DISPLAY_DATUM_TL);
+        display_draw_text(120, 80, "open-meteo.com", DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
         for (int i = 0; i < 3; ++i) {
-            display_fill_round_rect(196 + i * 16, 112, 8, 8, 4,
-                                    i == 0 ? UI_ACC : UI_TRACK);
+            display_fill_round_rect((int16_t)(120 + i * 16), 100, 8, 8, 4,
+                                    ((frame / 4) % 3) == i ? UI_ACC : UI_TRACK);
         }
-    } else if (state == 2) {
-        weather_icon(34, 62, "cloud");
-        display_draw_text(212, 58, "NO DATA", DISPLAY_FONT_SMALL, UI_WARN,
-                          UI_BG, DISPLAY_DATUM_TC);
-        display_draw_text(212, 84, "WEATHER UNAVAILABLE", DISPLAY_FONT_TINY,
+        display_draw_text(UI_W / 2, UI_H - 24, "turn: page   hold: back",
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TC);
+        return;
+    }
+    if (state == 2) {
+        panel(8, 38, 96, 88, 14, UI_PANEL, UI_LINE);
+        ui_draw_weather_icon(8, 38, 96, 88, 3, 0);
+        display_draw_text(120, 54, "NO DATA", DISPLAY_FONT_SMALL, UI_WARN,
+                          UI_BG, DISPLAY_DATUM_TL);
+        display_draw_text(120, 78, "check Wi-Fi", DISPLAY_FONT_TINY, UI_MUTED,
+                          UI_BG, DISPLAY_DATUM_TL);
+        display_draw_text(120, 94, "press: place", DISPLAY_FONT_TINY,
+                          UI_ACC_HI, UI_BG, DISPLAY_DATUM_TL);
+        display_draw_text(UI_W / 2, UI_H - 24, "hold: back", DISPLAY_FONT_TINY,
                           UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
-        display_draw_text(212, 104, "CHECK WI-FI", DISPLAY_FONT_TINY,
-                          UI_ACC_HI, UI_BG, DISPLAY_DATUM_TC);
-    } else {
-        weather_icon(34, 62, cond);
+        return;
+    }
 
-        display_font_t tf = DISPLAY_FONT_HERO;
-        if (display_text_width(temp, tf) > 168) {
-            tf = DISPLAY_FONT_TEXT48;
+    /* 현재 날씨 */
+    panel(8, 36, 96, 92, 14, UI_PANEL, UI_LINE);
+    int code = 0;
+    if (hours && nh > 0) {
+        code = hours[0].code;
+    } else if (days && nd > 0) {
+        code = days[0].code;
+    }
+    ui_draw_weather_icon(8, 36, 96, 92, code, frame);
+
+    display_font_t tf = DISPLAY_FONT_HERO;
+    if (display_text_width(temp, tf) > 150) {
+        tf = DISPLAY_FONT_TEXT48;
+    }
+    display_draw_text(226, 34, temp, tf, UI_FG, UI_BG, DISPLAY_DATUM_TC);
+
+    char line[48];
+    fit_text(line, sizeof(line), cond ? cond : "", DISPLAY_FONT_SMALL, 196);
+    display_draw_text(226, 84, line, DISPLAY_FONT_SMALL, UI_ACC_HI, UI_BG,
+                      DISPLAY_DATUM_TC);
+
+    snprintf(line, sizeof(line), "FEELS %s", feels && feels[0] ? feels : "-");
+    display_draw_text(126, 44, line, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TL);
+    snprintf(line, sizeof(line), "HUM   %s", humidity ? humidity : "-");
+    display_draw_text(126, 58, line, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TL);
+    snprintf(line, sizeof(line), "WIND  %s", wind ? wind : "-");
+    display_draw_text(126, 72, line, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TL);
+
+    /* 아래: 시간별 예보(0면) / 3일 예보(1면) */
+    if (page == 0) {
+        if (nh > 0) {
+            display_draw_text(8, 131, "NEXT HOURS", DISPLAY_FONT_TINY,
+                              UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
+            for (int i = 0; i < nh && i < 6; ++i) {
+                int cw = 51;
+                int x = 6 + i * cw;
+                panel(x, 140, cw - 3, 26, 7, UI_PANEL, UI_LINE);
+                display_draw_text((int16_t)(x + (cw - 3) / 2), 142,
+                                  hours[i].hour, DISPLAY_FONT_TINY, UI_MUTED,
+                                  UI_PANEL, DISPLAY_DATUM_TC);
+                char tb[8];
+                snprintf(tb, sizeof(tb), "%d", hours[i].temp);
+                display_draw_text((int16_t)(x + (cw - 3) / 2), 151, tb,
+                                  DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                                  DISPLAY_DATUM_TC);
+            }
         }
-        display_draw_text(212, 48, temp, tf, UI_FG, UI_BG, DISPLAY_DATUM_TC);
-
-        char line[40];
-        fit_text(line, sizeof(line), cond ? cond : "", DISPLAY_FONT_SMALL, 168);
-        display_draw_text(212, 96, line, DISPLAY_FONT_SMALL, UI_ACC_HI, UI_BG,
-                          DISPLAY_DATUM_TC);
-
-        snprintf(line, sizeof(line), "HUM %s   WIND %s",
-                 humidity ? humidity : "-", wind ? wind : "-");
-        char shown[48];
-        fit_text(shown, sizeof(shown), line, DISPLAY_FONT_TINY, 168);
-        display_draw_text(212, 118, shown, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
-                          DISPLAY_DATUM_TC);
+    } else {
+        display_draw_text(8, 131, "3-DAY FORECAST", DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
+        for (int i = 0; i < nd && i < 3; ++i) {
+            int cw = 100;
+            int x = 6 + i * 104;
+            panel(x, 140, cw, 26, 7, UI_PANEL, UI_LINE);
+            display_draw_text((int16_t)(x + 6), 143, days[i].day,
+                              DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
+                              DISPLAY_DATUM_TL);
+            char tb[20];
+            snprintf(tb, sizeof(tb), "%d / %d", days[i].tmax, days[i].tmin);
+            display_draw_text((int16_t)(x + cw - 6), 143, tb,
+                              DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+                              DISPLAY_DATUM_TR);
+            ui_draw_weather_icon(x, 148, 24, 16, days[i].code, frame);
+        }
     }
 
-    if (state == 1 && resolved && resolved[0]) {
-        char shown[48];
-        fit_text(shown, sizeof(shown), resolved, DISPLAY_FONT_TINY, 280);
-        display_draw_text(UI_W / 2, 138, shown, DISPLAY_FONT_TINY, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-    }
-
-    display_fill_round_rect(UI_W / 2 - 10, 149, 8, 2, 1,
-                            page == 0 ? UI_ACC : UI_TRACK);
-    display_fill_round_rect(UI_W / 2 + 2, 149, 8, 2, 1,
-                            page == 1 ? UI_ACC : UI_TRACK);
-
-    display_draw_text(UI_W / 2, 160,
-                      page == 0 ? "turn: page   press: manual   hold: apps"
-                                : "turn: page   press: location   hold: apps",
+    display_draw_text(UI_W / 2, UI_H - 2,
+                      page == 0 ? "turn: 3-day   press: place   hold: back"
+                                : "turn: now   press: place   hold: back",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
 }
+

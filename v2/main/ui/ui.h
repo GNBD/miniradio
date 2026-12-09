@@ -178,15 +178,35 @@ void ui_draw_loading(const char *msg);
 void ui_draw_clock(const ui_state_t *s);
 void ui_draw_setup_welcome(const char *name, const char *version,
                            int step, int total, int selected);
+typedef struct {
+    char hour[6];
+    int  temp;
+    int  code;
+} wx_hour_t;
+
+typedef struct {
+    char day[8];
+    int  tmax;
+    int  tmin;
+    int  code;
+} wx_day_t;
+
 void ui_draw_weather(const ui_state_t *s, int state, int page,
-                     const char *city, const char *resolved, const char *temp,
-                     const char *cond, const char *humidity, const char *wind);
+                     const char *city, const char *temp, const char *cond,
+                     const char *feels, const char *humidity, const char *wind,
+                     const wx_hour_t *hours, int nh,
+                     const wx_day_t *days, int nd,
+                     int frame, bool cached);
 void ui_draw_spectrum(const ui_state_t *s, const char *band, uint32_t min_hz,
                       uint32_t max_hz, const uint8_t *rssi,
                       const uint8_t *snr, int count, int index, int cursor,
                       bool done);
 void ui_draw_decode(const ui_state_t *s);
 void ui_decode_refresh(void);
+void decode_cfg_open(void);
+void decode_cfg_draw(void);
+void decode_cfg_move(int d);
+void decode_cfg_press(void);
 void ui_draw_hint(const ui_state_t *s, const char *toast);
 
 void ui_draw_radio_panel(const ui_state_t *s);

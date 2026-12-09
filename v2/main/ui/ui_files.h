@@ -21,6 +21,10 @@ void files_confirm_ok(void);
 void files_open_keypad(int kind);    /* 0 new folder, 1 rename */
 void files_apply_name(const char *name);
 const char *files_dir(void);
+void files_view_open(const char *path);
+void files_view_draw(void);
+void files_view_move(int d);
+void files_view_back(void);
 
 #ifdef __cplusplus
 }

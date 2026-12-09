@@ -42,22 +42,23 @@ screen.
 ## Category pages
 
 One card row per setting: icon, label, one-line subtitle, and on the right the
-live value, a switch, or `>`. Four rows per page, page dots at the bottom.
+live value, a switch, or `>`. Four rows per page, page dots at the bottom. Every category starts with a
+`Back` row and ends with `Go to Radio` (the Wi-Fi screen has no such rows).
 Mode-specific rows disappear when they would be dead controls (BFO only in
 SSB, AVC/SM/line filter only in AM, ATS/RDS only in FM).
 
 | Category | Rows |
 |---|---|
-| Radio | Band, Mode, Step, Bandwidth, BFO (SSB), AGC |
+| Radio | Band, Mode, Step, Bandwidth, BFO (SSB), RDS (FM), AGC |
 | Tune | Seek, Scan, ATS (FM), ATS list > |
-| Audio | Volume (slider), AGC, AVC (AM), Soft mute (AM), Line filter (AM), Squelch |
+| Audio | Volume (slider), AGC, AVC (AM), Soft mute (AM), Line filter (AM), Hi-Cut (FM), Squelch |
 | Display | Brightness (slider), Auto brightness, Theme, Animations, Screen off, Bottom bar, Signal rate |
 | Network | Wi-Fi > |
 | Bluetooth | Bluetooth switch, Paired reset > |
 | Presets | Store station, Favorites >, ATS list > |
 | Tools | EiBi >, Splash >, About > |
-| System | Battery, CPU, Time >, UTC offset, Unit, Power save |
-| Decode | Decoder > |
+| System | Battery, CPU, Time >, UTC offset, Unit, Language >, Power save |
+| Decode | Decoder >, Decode Settings > |
 | Clock / Weather | launch the app |
 
 `>` rows open the matching screen (Wi-Fi access point list, time set,
@@ -92,17 +93,21 @@ the current row outlined in the accent colour. Short press tunes, long press
 stores/deletes on Favorites, long press deletes on the ATS list, and the
 `BACK` row returns to the radio.
 
-## Decoder overlay
+## Decoder screen
 
-While a decoder is running, the area below the frequency card (meters and
-ruler) becomes the decoder overlay; the frequency stays visible above it.
+A decoder takes the whole screen: one header line keeps the frequency with
+the mode and GPIO, and everything below it is the decoder.
 
-* `CW` / `RTTY`: mode, link state and GPIO, signal bar and the decoded text.
-* `SSTV`: mode, state and a slow-scan image area filled from the received
-  ADC envelope (`WAIT` until samples arrive).
+* `CW` / `RTTY`: signal bar and six lines of decoded text.
+* `SSTV`: the received envelope drawn as a large image (`WAIT` until samples
+  arrive).
 
 Turning changes the GPIO, a short press cycles the mode, a long press exits.
-Leaving returns straight to the 5x2 Settings grid.
+Leaving returns straight to the 5x2 Settings grid. `Decode Settings` sets the
+input GPIO (11..14), the mode, `Auto Wi-Fi Off` and auto-save. `Save now`
+writes the current result to `/flash/decode/`: text as `.txt`, SSTV as `.png`
+(built in the PSRAM buffer with a small PNG encoder). `Files` lists the folder
+and opens `.txt` files in a paged viewer.
 
 ## Animations
 
@@ -141,8 +146,32 @@ grid and every return path goes back into it.
 | Add-ons (tile) | Lua add-on list (`APP` / `ON-OFF` for background services) plus the `Unknown sources` and `Root` toggles |
 | System ▸ Language | 5x2 flag picker: built-in English/Korean and any `/flash/lang/*.lua` pack |
 
-Theme list is now `Light`, `Dark`, `White`, `Black`, `Green` only (stored values
-1..5 keep their old meaning; anything else falls back to Light).
+Theme list is `Light`, `Dark`, `White`, `Black`, `Green`, `Blue`, `Amber`,
+`Coral` (stored values 1..5 keep their old meaning, the colour themes use
+7..9; anything else falls back to Light). The first-boot setup wizard includes
+the theme step.
+
+AFC state sits in the bottom-right corner of the frequency card: green dot
+when the chip reports AFC locked, red while AFC is still pulling, and a small
+`AFC No` badge for modes without AFC (AM/SSB). It reads the same
+`rsq.afc_rail` value as the bottom status strip.
+
+The status bar shows the same small symmetric Bluetooth rune as the menu tile
+(red = not linked, green = linked) and uses the v1 clock size. `Wi-Fi` shows
+five segments (`OFF AP STA SAVED SCAN`); in STA the scanned networks (plus
+saved ones not in range) fill the list below, rescanning every 15 s while the
+screen is open, and a saved SSID is connected automatically. `SAVED` lists the
+networks in `/flash/wifi.txt` for connect/delete.
+
+`Weather` uses Open-Meteo (no key): current temperature, feels-like, humidity
+and wind, an animated condition icon (sun, cloud, rain, snow, thunder; static
+when Animations is off), an hourly strip and a three-day page. The last good
+answer is cached in `/flash/weather.json` and shown with a `CACHED` tag when
+offline. The default place is Pohang (36.0704, 129.3348); press opens the
+location keypad.
+
+`System ▸ About ▸ Status` refreshes every second with SRAM, PSRAM, `/flash`,
+CPU MHz, uptime, battery and the Wi-Fi IP. ATS keeps up to 99 stations.
 
 Menu icons are drawn with 3 overlaid passes (2 px strokes) and a per-category
 accent colour, labels use the primary text colour.

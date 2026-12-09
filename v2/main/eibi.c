@@ -834,7 +834,21 @@ void open_about(void)
 
 void about_page_move(int dir)
 {
-    s_about_page = (s_about_page + (dir > 0 ? 1 : -1) + 3) % 3;
+    s_about_page = (s_about_page + (dir > 0 ? 1 : -1) + 4) % 4;
+    about_draw();
+}
+
+/* Status 페이지는 1초마다 실제 값을 다시 읽어 갱신한다. */
+void about_tick(uint32_t now)
+{
+    static uint32_t last;
+    if (s_hmi != HMI_ABOUT || s_about_page != 3) {
+        return;
+    }
+    if ((now - last) < 1000u) {
+        return;
+    }
+    last = now;
     about_draw();
 }
 
