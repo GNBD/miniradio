@@ -70,6 +70,7 @@
 #include "lang.h"
 #include "console.h"
 #include "flashfs.h"
+#include "wifi.h"
 #include "ble.h"
 #include "net_bridge.h"
 #include "ui_queue.h"
@@ -442,6 +443,10 @@ static bool redraw_overlay_page(void)
         return false;
     }
 }
+
+char s_reset_reason[16] = "POWERON";
+static bool s_reset_bad;
+static bool s_reset_written;
 
 static const char *reset_reason_str(esp_reset_reason_t r)
 {
@@ -904,8 +909,14 @@ void app_main(void)
     ESP_ERROR_CHECK(board_power_init());
     {
         esp_reset_reason_t rr = esp_reset_reason();
-        ESP_LOGI(TAG, "reset reason=%d (%s) wakeup=%d", (int)rr,
-                 reset_reason_str(rr), (int)esp_sleep_get_wakeup_cause());
+        snprintf(s_reset_reason, sizeof(s_reset_reason), "%s",
+                 reset_reason_str(rr));
+        s_reset_bad = (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT ||
+                       rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
+                       rr == ESP_RST_BROWNOUT);
+        ESP_LOGI(TAG, "reset reason=%d (%s) wakeup=%d%s", (int)rr,
+                 s_reset_reason, (int)esp_sleep_get_wakeup_cause(),
+                 s_reset_bad ? " [abnormal]" : "");
     }
     s_clock_ms0 = now_ms();
     s_periodic_ms = now_ms();
@@ -1128,7 +1139,16 @@ void app_main(void)
 
     battery_poll(now_ms());
 
-    if (s_wifi_mode == 1) {
+    if (s_reset_bad && s_wifi_mode == 2) {
+        /* A STA connect that keeps resetting the radio must not be retried on
+           every boot: start with Wi-Fi off and let the operator connect again
+           from the Wi-Fi screen. */
+        ESP_LOGW(TAG, "safe boot: Wi-Fi STA skipped after %s reset",
+                 s_reset_reason);
+        s_wifi_mode = 0;
+        snprintf(s_toast, sizeof(s_toast), "RESET: %s - WI-FI OFF",
+                 s_reset_reason);
+    } else if (s_wifi_mode == 1) {
         if (wifi_start_ap() != ESP_OK) { s_wifi_mode = 0; }
     } else if (s_wifi_mode == 2 && s_wifi_ssid[0]) {
         if (wifi_sta_connect() != ESP_OK) { s_wifi_mode = 0; }
@@ -1243,6 +1263,8 @@ void app_main(void)
                                   s_spec_cursor, s_spec_done);
             } else if (s_hmi == HMI_TUNE || s_hmi == HMI_SEEK) {
                 ui_draw_radio_freq(&s_ui);
+            } else if (s_hmi == HMI_DECODE) {
+                ui_decode_refresh();
             }
         }
         if ((s_hmi == HMI_TUNE || s_hmi == HMI_SEEK) &&
@@ -1316,6 +1338,15 @@ void app_main(void)
                 wifi_scan_settled();
             }
         }
+        if (!s_reset_written && s_reset_bad && flashfs_ready()) {
+            s_reset_written = true;
+            char line[64];
+            int n = snprintf(line, sizeof(line), "%s uptime %lu s\n",
+                             s_reset_reason,
+                             (unsigned long)(now_ms() / 1000));
+            flashfs_write_file("last_reset.txt", line, (size_t)n, false);
+        }
+        wifi_pending_work();
         wifi_app_tick(now);
         if (s_wifi_got_ip) {
             s_wifi_got_ip = false;

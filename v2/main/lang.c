@@ -458,4 +458,33 @@ void lang_install_examples(void)
     if (flashfs_write_file("lang/ko.lua", buf, o, false)) {
         ESP_LOGI(TAG, "wrote /flash/lang/ko.lua (%u bytes)", (unsigned)o);
     }
+    /* Russian sample pack: the menu, Wi-Fi and decoder vocabulary a user
+       meets first. Anything missing falls back to English. */
+    if (flashfs_size("lang/ru.lua") < 0) {
+        static const char *const RU[][2] = {
+            {"menu.radio", "\xD0\xA0\xD0\xB0\xD0\xB4\xD0\xB8\xD0\xBE"},
+            {"menu.tune", "\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB0"},
+            {"menu.audio", "\xD0\x97\xD0\xB2\xD1\x83\xD0\xBA"},
+            {"menu.display", "\xD0\xAD\xD0\xBA\xD1\x80\xD0\xB0\xD0\xBD"},
+            {"menu.network", "\xD0\xA1\xD0\xB5\xD1\x82\xD1\x8C"},
+            {"menu.system", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0"},
+            {"settings", "\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB8"},
+            {"decode", "\xD0\x94\xD0\xB5\xD0\xBA\xD0\xBE\xD0\xB4\xD0\xB5\xD1\x80"},
+            {"boot.loading", "\xD0\x97\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xBA\xD0\xB0..."},
+            {"back", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4"},
+        };
+        char rb[1024];
+        size_t ro = 0;
+        ro += (size_t)snprintf(rb + ro, sizeof(rb) - ro,
+                               "-- @lang ru\n-- @name \xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9\n-- @flag RU\n"
+                               "return {\n");
+        for (size_t i = 0; i < sizeof(RU) / sizeof(RU[0]) && ro < sizeof(rb) - 120; ++i) {
+            ro += (size_t)snprintf(rb + ro, sizeof(rb) - ro, "  [\"%s\"]=\"%s\",\n",
+                                   RU[i][0], RU[i][1]);
+        }
+        ro += (size_t)snprintf(rb + ro, sizeof(rb) - ro, "}\n");
+        if (flashfs_write_file("lang/ru.lua", rb, ro, false)) {
+            ESP_LOGI(TAG, "wrote /flash/lang/ru.lua (%u bytes)", (unsigned)ro);
+        }
+    }
 }

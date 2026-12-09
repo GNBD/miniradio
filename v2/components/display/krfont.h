@@ -23,6 +23,9 @@ extern "C" {
    has no bitmap (everything outside the Hangul syllable block). */
 const uint8_t *krfont16_glyph(uint32_t cp);
 
+/* Cyrillic cell (U+0401, U+0410..U+044F, U+0451), or NULL. */
+const uint8_t *cyrfont16_glyph(uint32_t cp);
+
 /* Decodes one UTF-8 sequence. Returns the code point and stores how many bytes
    it used (1 on a malformed lead byte). */
 uint32_t krfont_utf8_next(const char *s, int *len);

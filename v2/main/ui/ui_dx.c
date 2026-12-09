@@ -444,14 +444,23 @@ static void bottom_pills(const ui_state_t *s)
 
     const char *txt[5];
     uint16_t col[5];
+    /* Anything that is acting on the audio right now is red, so the bottom
+       strip doubles as a "what is doing something" row. */
+    bool agc_on = (s_agc_idx < 0) || strcmp(agc_label(), "OFF") != 0;
+    bool sm_on = (s->have_rsq && s->rsq.soft_mute) || s_softmute > 0;
+    bool avc_on = (s_avc > 0) && (s->mode == RADIO_MODE_AM ||
+                                  s->mode == RADIO_MODE_LSB ||
+                                  s->mode == RADIO_MODE_USB);
+    bool sq_on = s_squelch_on && s_squelch_muted;
+
     txt[0] = agc;
-    col[0] = UI_MUTED;
+    col[0] = agc_on ? UI_RED : UI_MUTED;
     txt[1] = sm;
-    col[1] = UI_MUTED;
+    col[1] = sm_on ? UI_RED : UI_MUTED;
     txt[2] = avc;
-    col[2] = UI_MUTED;
+    col[2] = avc_on ? UI_RED : UI_MUTED;
     txt[3] = sq;
-    col[3] = (s_squelch_on && s_squelch_muted) ? UI_WARN : UI_MUTED;
+    col[3] = sq_on ? UI_RED : UI_MUTED;
     txt[4] = de;
     col[4] = UI_MUTED;
 

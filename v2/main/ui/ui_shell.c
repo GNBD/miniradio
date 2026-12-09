@@ -68,7 +68,7 @@ enum {
     PG_WIFI = 0, PG_TIME, PG_FAV, PG_ATS, PG_EIBI, PG_SPLASH,
     PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
     PG_FILES, PG_FILES_NEW, PG_FILES_REN, PG_FILES_DEL,
-    PG_ADDONS, PG_LANG, PG_DECODE_CFG,
+    PG_ADDONS, PG_ADDON_SET, PG_LANG, PG_DECODE_CFG,
 };
 
 typedef struct {
@@ -156,15 +156,12 @@ static const sh_entry_t R_FILES[] = {
 };
 
 static const sh_entry_t R_ADDONS[] = {
-    ITEM("Add-ons", "Lua apps and services", SH_PAGE, PG_ADDONS),
-    ITEMSR("Unknown sources", "Run third-party scripts", SH_TGL, TG_UNKNOWN,
-           REQ_ANY),
-    ITEMSR("Root", "Hardware and system writes", SH_TGL, TG_ROOT, REQ_ANY),
+    ITEM("Add-ons", "Installed Lua apps", SH_PAGE, PG_ADDONS),
+    ITEM("Add-on Settings", "Unknown sources and Root", SH_PAGE, PG_ADDON_SET),
 };
 
 static const sh_entry_t R_TOOLS[] = {
     ITEM("EiBi",      "Shortwave schedule", SH_PAGE, PG_EIBI),
-    ITEM("Splash",    "Startup screen", SH_PAGE, PG_SPLASH),
     ITEM("About",     "Version and build", SH_PAGE, PG_ABOUT),
 };
 
@@ -981,6 +978,7 @@ static void shell_page_open(int page)
     case PG_FILES_REN: files_open(1); break;
     case PG_FILES_DEL: files_open(2); break;
     case PG_ADDONS:  addons_open(); break;
+    case PG_ADDON_SET: addons_settings_open(); break;
     case PG_LANG:    lang_open(); break;
     default: break;
     }
@@ -1239,7 +1237,11 @@ void shell_return(void)
         shell_open();
         return;
     }
-    s_level = 1;
+    /* Decode opens as a 5x2 tile page, not a list: coming back must land on
+       the tiles again instead of the old category list. */
+    if (s_level < 1) {
+        s_level = 1;
+    }
     s_hmi = HMI_MENU;
     s_nav_ms = now_ms();
     s_toast[0] = '\0';

@@ -302,19 +302,28 @@ static int ftx_proto_for(int mode)
 
 static bool ftx_prepare(int mode)
 {
+    static void *arena;
+    static size_t arena_sz;
     int proto = ftx_proto_for(mode);
-    if (s_ftx_ok && s_ftx_proto == proto) {
+    if (s_ftx_ok && s_ftx_proto == proto && arena) {
         ftx_reset(&s_ftx);
         return true;
     }
     size_t need = ftx_need(proto, DECODE_FS);
-    void *mem = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
-    if (!mem) {
-        ESP_LOGE("decode", "ftx arena %u bytes failed", (unsigned)need);
-        s_ftx_ok = false;
-        return false;
+    if (!arena || arena_sz < need) {
+        void *mem = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+        if (!mem) {
+            ESP_LOGE("decode", "ftx arena %u bytes failed", (unsigned)need);
+            s_ftx_ok = false;
+            return false;
+        }
+        if (arena) {
+            heap_caps_free(arena);
+        }
+        arena = mem;
+        arena_sz = need;
     }
-    s_ftx_ok = ftx_init(&s_ftx, mem, need, proto, DECODE_FS);
+    s_ftx_ok = ftx_init(&s_ftx, arena, arena_sz, proto, DECODE_FS);
     s_ftx_proto = s_ftx_ok ? proto : -1;
     return s_ftx_ok;
 }

@@ -20,6 +20,8 @@
 #include "decode.h"
 #include "ui_int.h"
 #include "app.h"
+
+extern char s_reset_reason[16];
 #include "hmi.h"
 #include "flashfs.h"
 #include "esp_heap_caps.h"
@@ -379,32 +381,39 @@ void ui_draw_about(const char *version, const char *idf, const char *build,
 
         char buf[64];
         char val[64];
-        display_draw_text(24, 84, "VERSION", DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(24, 82, "VERSION", DISPLAY_FONT_TINY, UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
-        display_draw_text(296, 84, version ? version : "-", DISPLAY_FONT_TINY,
+        display_draw_text(296, 82, version ? version : "-", DISPLAY_FONT_TINY,
                           UI_FG, UI_PANEL, DISPLAY_DATUM_TR);
 
-        display_draw_text(24, 98, "BUILD", DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(24, 94, "BUILD", DISPLAY_FONT_TINY, UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
-        display_draw_text(296, 98, build ? build : "-", DISPLAY_FONT_TINY,
+        display_draw_text(296, 94, build ? build : "-", DISPLAY_FONT_TINY,
                           UI_FG, UI_PANEL, DISPLAY_DATUM_TR);
 
-        display_draw_text(24, 112, "ESP-IDF", DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(24, 106, "ESP-IDF", DISPLAY_FONT_TINY, UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
         snprintf(buf, sizeof(buf), "%s", idf ? idf : "-");
         fit_text(val, sizeof(val), buf, DISPLAY_FONT_TINY, 200);
-        display_draw_text(296, 112, val, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
+        display_draw_text(296, 106, val, DISPLAY_FONT_TINY, UI_FG, UI_PANEL,
                           DISPLAY_DATUM_TR);
 
-        display_draw_text(24, 126, "CHIP", DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(24, 118, "CHIP", DISPLAY_FONT_TINY, UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
-        display_draw_text(296, 126, "ESP32-S3 + SI4732", DISPLAY_FONT_TINY,
+        display_draw_text(296, 118, "ESP32-S3 + SI4732", DISPLAY_FONT_TINY,
                           UI_FG, UI_PANEL, DISPLAY_DATUM_TR);
 
-        display_draw_text(24, 140, "SSB PATCH", DISPLAY_FONT_TINY, UI_MUTED,
+        display_draw_text(24, 130, "SSB PATCH", DISPLAY_FONT_TINY, UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
-        display_draw_text(296, 140, "PU2CLR / Silicon Labs", DISPLAY_FONT_TINY,
+        display_draw_text(296, 130, "PU2CLR / Silicon Labs", DISPLAY_FONT_TINY,
                           UI_FG, UI_PANEL, DISPLAY_DATUM_TR);
+
+        display_draw_text(24, 142, "RESET", DISPLAY_FONT_TINY, UI_MUTED,
+                          UI_PANEL, DISPLAY_DATUM_TL);
+        display_draw_text(296, 142, s_reset_reason, DISPLAY_FONT_TINY,
+                          strcmp(s_reset_reason, "POWERON") &&
+                          strcmp(s_reset_reason, "SOFTWARE") ? UI_RED : UI_FG,
+                          UI_PANEL, DISPLAY_DATUM_TR);
 
         display_draw_text(UI_W / 2, UI_H - 10,
                           "turn: pages   press: back", DISPLAY_FONT_TINY,

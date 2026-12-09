@@ -96,6 +96,24 @@ void wifi_update_tx_power(void)
 }
 void sntp_start(void);
 
+/* Work that must not run inside the system event task: LittleFS writes and
+   SNTP bring-up both need more stack than the event loop is given.  The
+   handler only raises a flag and the main loop does the rest. */
+static volatile bool s_wifi_save_pending;
+static volatile bool s_sntp_pending;
+
+void wifi_pending_work(void)
+{
+    if (s_wifi_save_pending) {
+        s_wifi_save_pending = false;
+        wifi_saved_add(s_wifi_ssid, s_wifi_pass);
+    }
+    if (s_sntp_pending) {
+        s_sntp_pending = false;
+        sntp_start();
+    }
+}
+
 void wifi_event_handler(void *arg, esp_event_base_t base,
                                int32_t id, void *data)
 {
@@ -146,8 +164,8 @@ void wifi_event_handler(void *arg, esp_event_base_t base,
         s_wifi_got_ip = true;
         s_sta_retry = 0;
         s_wifi_err[0] = '\0';
-        wifi_saved_add(s_wifi_ssid, s_wifi_pass);
-        sntp_start();
+        s_wifi_save_pending = true;
+        s_sntp_pending = true;
     }
 }
 

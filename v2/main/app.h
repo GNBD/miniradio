@@ -32,7 +32,7 @@ extern "C" {
 #define MENU_IDLE_MS       5000
 #define LIST_IDLE_MS       300000
 #define OPT_TIMEOUT        20000
-#define TOAST_TIME         800   /* 토스트 자동 사라짐 (ms) */
+#define TOAST_TIME         600   /* 토스트 자동 사라짐 (ms) */
 #define SAVE_DELAY         800   /* 마지막 입력 후 0.8초 */
 #define SAVE_PERIOD        15000 /* 변경이 이어져도 15초에 1회 */
 #define SEEK_TIMEOUT       600000
@@ -98,7 +98,7 @@ typedef enum {
     HMI_BLE_RST_CONFIRM,
     HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT,
     HMI_FILES, HMI_FILES_CONFIRM, HMI_ADDONS, HMI_LANG, HMI_LUA,
-    HMI_DECODE_CFG, HMI_WIFI_SAVED, HMI_FILES_VIEW
+    HMI_DECODE_CFG, HMI_WIFI_SAVED, HMI_FILES_VIEW, HMI_ADDON_SET
 } hmi_t;
 
 /* 퀵 메뉴 동작 */

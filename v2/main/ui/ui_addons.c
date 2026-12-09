@@ -16,6 +16,7 @@
 #include "addons.h"
 #include "lang.h"
 #include "ui_addons.h"
+#include "ui_shell.h"
 
 #define ADD_ROWS 4
 
@@ -26,7 +27,7 @@ static addon_info_t s_list[ADDON_MAX];
 
 static int rows(void)
 {
-    return s_count + 2;   /* + Unknown sources + Root */
+    return s_count;       /* installed add-ons only */
 }
 
 static void reload(void)
@@ -147,6 +148,15 @@ static void addons_draw(void)
     snprintf(right, sizeof(right), "%d/%d", s_count, addons_bg_running());
     ui_page_header(tr("Add-ons"), right);
 
+    if (s_count == 0) {
+        display_draw_text(UI_W / 2, 70, tr("NO ADD-ONS IN /flash/addons"),
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TC);
+        display_draw_text(UI_W / 2, 86,
+                          tr("Upload a .lua file with the web file page"),
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TC);
+    }
     for (int i = 0; i < ADD_ROWS; ++i) {
         int idx = s_top + i;
         if (idx >= rows()) {
@@ -214,10 +224,68 @@ void addons_press(void)
         addons_draw();
         return;
     }
-    if (s_cur == s_count) {
-        addons_set_unknown_sources(!addons_unknown_sources());
-    } else {
-        addons_set_root(!addons_root());
-    }
     addons_draw();
+}
+
+/* ------------------------------------------------- Add-on Settings ------ */
+
+static int s_set_cur;
+
+void addons_settings_draw(void)
+{
+    display_fill_screen(UI_BG);
+    ui_page_header(tr("Add-on Settings"), "");
+
+    static const char *const keys[2] = {"Unknown sources", "Root"};
+    for (int i = 0; i < 3; ++i) {
+        int y = 30 + i * 30;
+        bool cur = (i == s_set_cur);
+        uint16_t fill = cur ? UI_HSEL : UI_PANEL;
+        display_fill_round_rect(6, (int16_t)y, UI_W - 12, 26, 11, fill);
+        if (cur) {
+            display_draw_round_rect(6, (int16_t)y, UI_W - 12, 26, 11, UI_ACC);
+        }
+        if (i < 2) {
+            display_draw_text(18, (int16_t)(y + 6), tr(keys[i]),
+                              DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG,
+                              fill, DISPLAY_DATUM_TL);
+            bool on = (i == 0) ? addons_unknown_sources() : addons_root();
+            draw_switch(UI_W - 50, y + 5, on);
+        } else {
+            display_draw_text(18, (int16_t)(y + 6), tr("Back"),
+                              DISPLAY_FONT_SMALL, cur ? UI_ACC_HI : UI_FG,
+                              fill, DISPLAY_DATUM_TL);
+        }
+    }
+    display_draw_text(UI_W / 2, UI_H - 10,
+                      tr("turn: move   press: change   hold: back"),
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+}
+
+void addons_settings_open(void)
+{
+    s_set_cur = 0;
+    s_hmi = HMI_ADDON_SET;
+    s_nav_ms = now_ms();
+    addons_settings_draw();
+}
+
+void addons_settings_move(int d)
+{
+    s_set_cur = (s_set_cur + d + 3) % 3;
+    addons_settings_draw();
+}
+
+void addons_settings_press(void)
+{
+    if (s_set_cur == 0) {
+        addons_set_unknown_sources(!addons_unknown_sources());
+        addons_bg_tick(now_ms() + 5000);
+    } else if (s_set_cur == 1) {
+        addons_set_root(!addons_root());
+    } else {
+        shell_return();
+        return;
+    }
+    addons_settings_draw();
 }

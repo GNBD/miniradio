@@ -134,7 +134,10 @@ static int l_get_freq(lua_State *L)
 static int l_set_freq(lua_State *L)
 {
     lua_Integer hz = luaL_checkinteger(L, 1);
-    if (hz < 0 || hz > 30000000) {
+    /* The ceiling only rejects values no band can reach: the current band
+       still decides where the dial lands, so FM broadcast (64-108 MHz) and
+       the VHF air band go through band_clamp_freq like every other screen. */
+    if (hz < 0 || hz > 200000000) {
         return luaL_error(L, "E_ARG: bad frequency");
     }
     s_ui.freq_hz = band_clamp_freq(s_ui.band_idx, (uint32_t)hz);

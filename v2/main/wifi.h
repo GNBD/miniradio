@@ -21,6 +21,9 @@ bool        wifi_saved_remove(int idx);
 bool        wifi_saved_has(const char *ssid);
 void        wifi_saved_auto_connect(void);
 
+/* Deferred work from the Wi-Fi event task (saving the network, SNTP). */
+void        wifi_pending_work(void);
+
 #ifdef __cplusplus
 }
 #endif

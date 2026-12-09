@@ -1133,6 +1133,9 @@ static uint16_t draw_mixed(int16_t x, int16_t y, const char *text,
             cx = (int16_t)(cx + c->textWidth(one));
         } else {
             const uint8_t *g = krfont16_glyph(cp);
+            if (!g) {
+                g = cyrfont16_glyph(cp);
+            }
             for (int row = 0; row < KRFONT_H; ++row) {
                 if (!g) {
                     /* unknown glyph: hollow box */

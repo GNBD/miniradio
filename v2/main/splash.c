@@ -33,26 +33,20 @@
 #include "splash.h"
 #include "ui_shell.h"
 
-/* 스플래시 한 장 (reveal 0..3: 워드마크가 왼쪽에서 드러나는 정도) */
+/* 스플래시 한 장: 가운데 로딩 바와 아래 버전/빌드 번호만. */
 static void splash_draw(int reveal)
 {
+    (void)reveal;
     display_fill_screen(UI_BG);
 
-    const char *mark = "miniradio";
-    int mw = (int)display_text_width(mark, DISPLAY_FONT_LARGE);
-    int mx = (UI_W - mw) / 2;
-    int my = 54;
-    int vis = mw * reveal / 3;
-    if (vis > 1) {
-        display_set_clip((int16_t)mx, (int16_t)my, (uint16_t)vis, 34);
-        display_draw_text((int16_t)mx, (int16_t)my, mark, DISPLAY_FONT_LARGE,
-                          UI_FG, UI_BG, DISPLAY_DATUM_TL);
-        display_clear_clip();
-    }
-    if (reveal >= 3) {
-        display_draw_text(UI_W / 2, 88, "v2", DISPLAY_FONT_SMALL, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-    }
+    const int x = 60;
+    const int y = 118;
+    const int w = UI_W - 120;
+    display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, 4, 2,
+                            UI_TRACK);
+    const char *msg = lang_str("boot.loading", "Loading...");
+    display_draw_text(UI_W / 2, (int16_t)(y + 8), msg, DISPLAY_FONT_TINY,
+                      UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
 
     char gb[48];
     snprintf(gb, sizeof(gb), "GNBD %s", app_version_short());
@@ -64,19 +58,10 @@ static void splash_draw(int reveal)
 
 void splash_show(void)
 {
-    if (!s_anim_on) {
-        splash_draw(3);
-        display_flush();
-        return;
-    }
-    /* 가벼운 3단계 페이드인 (부팅을 붙잡지 않는다) */
-    for (int i = 1; i <= 3; ++i) {
-        splash_draw(i);
-        display_flush();
-    }
+    splash_draw(3);
+    display_flush();
 }
 
-/* 부팅 단계 표시: 실제로 끝난 단계만 그린다 */
 void splash_progress(const char *label, int pct)
 {
     const int x = 60;

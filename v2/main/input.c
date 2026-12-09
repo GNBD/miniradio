@@ -199,7 +199,6 @@ void on_encoder(int d)
     if (d == 0) {
         return;
     }
-    toast_keep();
     /* 실행 중인 애드온이 입력을 가져간다 */
     if (addons_capture_input()) {
         addons_input(d > 0 ? ADDON_IN_RIGHT : ADDON_IN_LEFT);
@@ -341,6 +340,10 @@ void on_encoder(int d)
         s_nav_ms = now;
         addons_move(d);
         break;
+    case HMI_ADDON_SET:
+        s_nav_ms = now;
+        addons_settings_move(d);
+        break;
     case HMI_LANG:
         s_nav_ms = now;
         lang_move(d);
@@ -372,7 +375,9 @@ void on_encoder(int d)
         s_pending_steps += accel_counts(d);
         if ((now - s_last_tune_ms) >= TUNE_COALESCE_MS) {
             tune_commit(now);
-            ui_draw_radio_freq(&s_ui);
+            /* The decoder owns the screen: refresh its header only, never the
+               radio panel underneath. */
+            ui_decode_refresh();
         }
         break;
     case HMI_DECODE_CFG:
@@ -490,7 +495,6 @@ void on_encoder(int d)
 
 void on_button(bool long_press)
 {
-    toast_keep();
     if (addons_capture_input()) {
         addons_input(long_press ? ADDON_IN_LONG : ADDON_IN_CLICK);
         return;
@@ -617,6 +621,14 @@ void on_button(bool long_press)
             shell_return();
         } else {
             addons_press();
+        }
+        return;
+    }
+    if (s_hmi == HMI_ADDON_SET) {
+        if (long_press) {
+            shell_return();
+        } else {
+            addons_settings_press();
         }
         return;
     }
@@ -827,6 +839,7 @@ void on_button(bool long_press)
     case HMI_FILES:
     case HMI_FILES_CONFIRM:
     case HMI_ADDONS:
+    case HMI_ADDON_SET:
     case HMI_LANG:
     case HMI_LUA:
     case HMI_DECODE_CFG:
