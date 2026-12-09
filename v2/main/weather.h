@@ -19,6 +19,10 @@ void weather_redraw(void);
 void weather_location_changed(void);
 void weather_set_mode(int mode);
 
+/* Setting coordinates (the place the weather app uses). */
+float weather_lat(void);
+float weather_lon(void);
+
 #ifdef __cplusplus
 }
 #endif

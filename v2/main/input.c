@@ -354,8 +354,18 @@ void on_encoder(int d)
         options_move(d);
         break;
     case HMI_DECODE:
-        /* 디코더 화면에서도 엔코더 회전은 주파수 변경 (입력 GPIO 는
-           Decode Settings 에서만 바꾼다) */
+        /* 리스트 화면(FT8/FT4/WSPR/JS8)에서는 회전이 항목 선택, 나머지
+           모드에서는 주파수 튜닝이다. */
+        if (decode_mode_is_list()) {
+            if (decode_detail_open()) {
+                decode_detail_move(d);
+            } else {
+                decode_result_move(d);
+            }
+            s_nav_ms = now;
+            ui_decode_refresh();
+            break;
+        }
         if (s_seeking || !s_radio_ok || s_ats == ATS_SEEK) {
             break;
         }
@@ -684,13 +694,25 @@ void on_button(bool long_press)
     }
     if (s_hmi == HMI_DECODE) {
         if (long_press) {
-            decode_stop();
-            s_nav_ms = now;
-            app_back();
+            if (decode_detail_open()) {
+                decode_detail_close();
+            } else {
+                decode_stop();
+                s_nav_ms = now;
+                app_back();
+                return;
+            }
+        } else if (decode_mode_is_list()) {
+            if (decode_detail_open()) {
+                decode_detail_do();
+            } else {
+                decode_open_detail();
+            }
         } else {
             decode_cycle_mode();
-            ui_decode_refresh();
         }
+        s_nav_ms = now;
+        ui_decode_refresh();
         return;
     }
     if (s_hmi == HMI_DECODE_CFG) {

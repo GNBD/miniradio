@@ -6,11 +6,16 @@ new card based UI.
 * Sources: v1 `main/` and `components/` are the base, unchanged — AM/FM/LW/SW,
   SSB/BFO, RDS, EiBi, decode, BLE (NUS), Wi-Fi + web UI, weather, splash, quick
   config, battery, audio, LittleFS/Lua runtime.
+* Ported decoder cores: ft8_lib (MIT) for FT8/FT4 and its LDPC(174,91) code,
+  JS8 LDPC(174,87) tables, see `licenses/`.
 * `/flash` file manager, Lua 5.4.7 add-ons, language packs + Hangul bitmap
   font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
-* Decoder full-screen mode (CW/RTTY text, SSTV image) with Decode Settings
-  (input GPIO, Auto Wi-Fi Off, auto-save) writing `.txt` / `.png` results to
-  `/flash/decode/`, and a `.txt` viewer in Files.
+* Decoders (`docs/decode.md`): CW, RTTY, PSK31 and Olivia text pages, SSTV
+  image, and FT8 / FT4 / WSPR / JS8 message lists with a detail screen
+  (grid, distance and bearing, save/delete) writing `.txt` / `.png` results to
+  `/flash/decode/`. Sampling and DSP run in their own tasks with PSRAM fixed
+  allocation, so the encoder and buttons stay responsive; Decode Settings keeps
+  the input GPIO, Auto Wi-Fi Off, auto-save and save-now rows.
 * Wi-Fi screen with scanned/saved networks, 15 s background rescan, saved-SSID
   auto connect and a `SAVED` list; Open-Meteo weather app (current, hourly,
   three-day, animated icon, offline cache); web `/api/files` upload/download/
@@ -31,6 +36,15 @@ new card based UI.
   transitions (`Display > Animations`), v1 4x10 keypad.
 * Hardware, radio and wireless settings are identical to v1 (SI4732 over I2C0,
   ST7789 8-bit 8080, EC11 on PCNT, battery ADC, Wi-Fi TX power table).
+
+## Decoder tests
+
+`v2/test/host` builds the same DSP sources for a PC and checks every mode with
+synthetic WAV files created by the reference modulators:
+
+```
+test/host/build.sh && test/host/run
+```
 
 ## Build
 

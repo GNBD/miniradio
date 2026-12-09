@@ -194,8 +194,9 @@ static const sh_entry_t R_WEATHER[] = {
 /* ------------------------------------------------ 디코더 타일 (5x2 그리드)
  * Decode 카테고리는 목록이 아니라 메인 메뉴와 같은 타일 그리드로 연다.
  * 6개라 두 번째 줄은 한 칸만 쓰고 나머지는 비워 둔다. */
-enum { DX_TILE_CW = 0, DX_TILE_RTTY, DX_TILE_FT4, DX_TILE_FT8,
-       DX_TILE_SSTV, DX_TILE_CFG, DX_TILE_COUNT };
+enum { DX_TILE_CW = 0, DX_TILE_RTTY, DX_TILE_PSK31, DX_TILE_SSTV,
+       DX_TILE_FT8, DX_TILE_FT4, DX_TILE_WSPR, DX_TILE_JS8, DX_TILE_OLIVIA,
+       DX_TILE_CFG, DX_TILE_COUNT };
 #define CAT_DECODE 9
 
 typedef struct {
@@ -205,12 +206,16 @@ typedef struct {
 } dx_tile_t;
 
 static const dx_tile_t s_dx_tiles[DX_TILE_COUNT] = {
-    { "CW",   0, 0x07E0 },
-    { "RTTY", 1, 0x07FF },
-    { "FT4",  2, 0xFD20 },
-    { "FT8",  3, 0xFD20 },
-    { "SSTV", 4, 0xF81F },
-    { "Decode Settings", -1, 0xFFFF },
+    { "CW",      0, 0x07E0 },
+    { "RTTY",    1, 0x07FF },
+    { "PSK31",   5, 0x001F },
+    { "SSTV",    4, 0xF81F },
+    { "FT8",     3, 0xFD20 },
+    { "FT4",     2, 0xFD20 },
+    { "WSPR",    6, 0x7BEF },
+    { "JS8",     7, 0xFFE0 },
+    { "Olivia",  8, 0xAFE5 },
+    { "Settings", -1, 0xFFFF },
 };
 
 #define CAT(l, ic, arr) { l, NULL, ic, 0, (uint8_t)(sizeof(arr) / sizeof(arr[0])), arr }

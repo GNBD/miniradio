@@ -8,6 +8,21 @@ This project includes or references the following third-party software and licen
 - Source: https://github.com/esp32-si4732/ats-mini
 - Full text: `MIT.txt`
 
+## ft8_lib
+- Author: Kārlis Goba
+- License: MIT
+- Source: https://github.com/kgoba/ft8_lib
+- Used for: FT8/FT4 waterfall, Costas sync, LDPC(174,91), 77-bit message packing
+- Full text: `ft8_lib.txt`
+
+## KISS FFT (inside ft8_lib)
+- Author: Mark Borgerding
+- License: BSD-3-Clause (see the file headers in `v2/main/dsp/kissfft`)
+
+## JS8 protocol tables
+- Origin: JS8Call / JS8Core-rust (MIT), LDPC(174,87) generator and check tables
+- Full text: `js8core.txt`
+
 ## LovyanGFX
 - License: MIT / Apache-2.0 (see upstream)
 - Full text: `lovyan_gfx.txt`

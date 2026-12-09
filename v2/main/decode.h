@@ -2,15 +2,36 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) miniradio Contributors
  * Copyright (c) 2026 GNBD
+ *
+ * Decoder front end: sampling task, PSRAM arena, result ring and the
+ * per-mode DSP chain (CW, RTTY, PSK31, SSTV, FT8, FT4, WSPR, JS8, Olivia).
+ *
+ * The display is never touched from here; the UI copies a snapshot.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "dsp/dsp.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* decode_set_mode() indices (fixed order kept from the first decoder build) */
+enum {
+    DECODE_MODE_CW = 0,
+    DECODE_MODE_RTTY,
+    DECODE_MODE_FT4,
+    DECODE_MODE_FT8,
+    DECODE_MODE_SSTV,
+    DECODE_MODE_PSK31,
+    DECODE_MODE_WSPR,
+    DECODE_MODE_JS8,
+    DECODE_MODE_OLIVIA,
+    DECODE_MODE_COUNT
+};
 
 void decode_start(void);
 void decode_stop(void);
@@ -25,21 +46,40 @@ const char *decode_mode_str(void);
 int         decode_gpio(void);
 int         decode_level(void);
 const char *decode_text(void);
+int         decode_text_lines(void);
+void        decode_text_line(int idx, char *out, int cap);
 
-/* SSTV 모드에서 쌓인 수신 엔벨로프 (SSTV_W x SSTV_H, 8비트 밝기).
-   실제 ADC 샘플에서 만든 값이며, filled 는 지금까지 채워진 열 수다. */
+/* SSTV 화면 (SSTV_W x SSTV_H, 8비트 밝기) */
 const uint8_t *decode_image(int *w, int *h, int *filled);
 
-/* Decode Settings (NVS 에 저장) */
+/* ---- 결과 리스트 (FT8 / FT4 / WSPR / JS8) ---- */
+bool decode_mode_is_list(void);
+int  decode_result_count(void);
+bool decode_result_get(int idx, dsp_result_t *out);
+int  decode_result_selected(void);
+void decode_result_select(int idx);
+void decode_result_move(int dir);
+
+/* ---- 상세 화면 ---- */
+bool decode_detail_open(void);
+void decode_open_detail(void);
+void decode_detail_close(void);
+int  decode_detail_action(void);      /* 0 = 저장, 1 = 삭제, 2 = 닫기 */
+void decode_detail_move(int dir);
+bool decode_detail_do(void);          /* true = 화면 유지 */
+
+/* 거리/방위 (설정 좌표 기준) */
+bool decode_grid_distance(const char *grid, int *km, int *bearing);
+
+/* ---- Decode Settings (NVS 에 저장) ---- */
 void decode_opts_load(void);
 bool decode_auto_wifi_off(void);
 void decode_set_auto_wifi_off(bool on);
 bool decode_autosave(void);
 void decode_set_autosave(bool on);
 
-/* 디코딩 결과를 /flash/decode/ 에 저장 (.txt / .png).
-   저장할 내용이 없으면 false. */
-bool decode_save_now(void);
+/* 디코딩 결과를 /flash/decode/ 에 저장 (.txt / .png). */
+bool        decode_save_now(void);
 const char *decode_last_saved(void);
 
 #ifdef __cplusplus

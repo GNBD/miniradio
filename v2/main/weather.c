@@ -599,6 +599,10 @@ void weather_location_changed(void)
     s_page = 0;
 }
 
+float weather_lat(void) { return s_lat; }
+
+float weather_lon(void) { return s_lon; }
+
 void weather_poll(void)
 {
     if (s_hmi == HMI_WEATHER && !s_wx_running && s_wx_state == 0) {
