@@ -9,6 +9,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -29,6 +31,9 @@
 #include "ui_web.h"
 #include "display.h"
 #include "flashfs.h"
+#include "addons.h"
+#include "web_ui.h"
+#include "ui_queue.h"
 
 /* HTTP handlers run sequentially in one task, so share a single page buffer.
    40 KB 를 내부 DRAM 에 두면 Wi-Fi/BLE 까지 켰을 때 애드온 태스크 스택이
@@ -2769,6 +2774,387 @@ static esp_err_t http_files_delete_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+/* 새 단일 페이지 웹 UI */
+esp_err_t http_home_handler(httpd_req_t *req)
+{
+    if (!s_setup_done) {
+        httpd_resp_set_status(req, "303 See Other");
+        httpd_resp_set_hdr(req, "Location", "/setup");
+        return httpd_resp_send(req, "", 0);
+    }
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    /* 업로드한 /flash/web/index.html 이 있으면 기본 페이지 대신 서빙 */
+    if (flashfs_ready() && flashfs_size("web/index.html") >= 0) {
+        if (serve_flash_file(req, "web/index.html",
+                             "text/html; charset=utf-8") == ESP_OK) {
+            return ESP_OK;
+        }
+    }
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, WEB_UI_HTML, sizeof(WEB_UI_HTML) - 1);
+}
+
+/* ------------------------------------------------------ 애드온 API ----- */
+
+/* /flash/addons 에 넣을 수 있는 파일명인지 검사 */
+static bool addon_name_ok(const char *name)
+{
+    size_t n = name ? strlen(name) : 0;
+    if (n < 5 || n > 63) {
+        return false;
+    }
+    if (strcasecmp(name + n - 4, ".lua") != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        char c = name[i];
+        if (!(isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.')) {
+            return false;
+        }
+    }
+    return strstr(name, "..") == NULL;
+}
+
+/* "x.lua" 또는 "addons/x.lua" → "addons/x.lua" */
+static bool addon_rel_from_query(httpd_req_t *req, char *rel, size_t n)
+{
+    char q[128];
+    char file[80] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
+        httpd_query_key_value(q, "file", file, sizeof(file)) != ESP_OK) {
+        return false;
+    }
+    const char *base = strrchr(file, '/');
+    base = base ? base + 1 : file;
+    if (!addon_name_ok(base)) {
+        return false;
+    }
+    snprintf(rel, n, "addons/%s", base);
+    return true;
+}
+
+static esp_err_t http_addons_list_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    addon_info_t list[ADDON_MAX];
+    int n = addons_scan(list, ADDON_MAX);
+    size_t o = 0;
+    o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
+                          "{\"ok\":true,\"running\":%d,\"addons\":[",
+                          addons_bg_running());
+    for (int i = 0; i < n && o < WEB_PAGE_MAX - 220; ++i) {
+        char rel[64];
+        snprintf(rel, sizeof(rel), "addons/%s", list[i].file);
+        char nm[96];
+        json_escape(nm, sizeof(nm), list[i].name);
+        o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
+                              "%s{\"file\":\"%s\",\"name\":\"%s\",\"bg\":%s,"
+                              "\"on\":%s,\"trusted\":%s}",
+                              i ? "," : "", list[i].file, nm,
+                              list[i].type ? "true" : "false",
+                              addons_enabled(rel) ? "true" : "false",
+                              list[i].trusted ? "true" : "false");
+    }
+    o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o, "]}");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, page, o);
+}
+
+static esp_err_t http_addons_upload_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char q[128];
+    char name[80] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        httpd_query_key_value(q, "name", name, sizeof(name));
+    }
+    if (!addon_name_ok(name)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"name .lua\"}");
+    }
+    if (req->content_len <= 0 || req->content_len > ADDON_SCRIPT_MAX) {
+        httpd_resp_set_status(req, "413 Payload Too Large");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"size\"}");
+    }
+    flashfs_mkdir("addons");
+    char rel[96];
+    char full[176];
+    snprintf(rel, sizeof(rel), "addons/%s", name);
+    if (!flashfs_path(rel, full, sizeof(full))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    FILE *f = fopen(full, "wb");
+    if (!f) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"open\"}");
+    }
+    char buf[1024];
+    int left = req->content_len;
+    bool ok = true;
+    int timeouts = 0;
+    const int max_timeouts = 3;
+    const uint32_t deadline = now_ms() + 60000u;
+    while (left > 0) {
+        int want = left > (int)sizeof(buf) ? (int)sizeof(buf) : left;
+        int got = httpd_req_recv(req, buf, want);
+        if (got <= 0) {
+            if (got == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= max_timeouts &&
+                (int32_t)(now_ms() - deadline) < 0) {
+                continue;
+            }
+            ok = false;
+            break;
+        }
+        timeouts = 0;
+        if (fwrite(buf, 1, (size_t)got, f) != (size_t)got) {
+            ok = false;
+            break;
+        }
+        left -= got;
+    }
+    fclose(f);
+    if (!ok) {
+        remove(full);
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"write\"}");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t http_addons_toggle_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char rel[96];
+    if (!addon_rel_from_query(req, rel, sizeof(rel))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"file\"}");
+    }
+    char q[128];
+    char vol[8] = "";
+    bool on = false;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "on", vol, sizeof(vol)) == ESP_OK) {
+        on = vol[0] == '1' || vol[0] == 't';
+    }
+    addons_set_enabled(rel, on);
+    addons_bg_tick(now_ms() + 5000);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t http_addons_delete_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char rel[96];
+    if (!addon_rel_from_query(req, rel, sizeof(rel)) || !flashfs_remove(rel)) {
+        httpd_resp_set_status(req, "404 Not Found");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"remove\"}");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t http_addons_run_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char rel[96];
+    if (!addon_rel_from_query(req, rel, sizeof(rel))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"file\"}");
+    }
+    bool ok = ui_req_push(UI_REQ_RUN_ADDON, 0, rel);
+    httpd_resp_set_type(req, "application/json");
+    if (!ok) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"busy\"}");
+    }
+    return httpd_resp_sendstr(req, "{\"ok\":true,\"queued\":true}");
+}
+
+/* ---------------------------------------------- 파일 탐색기 API ----- */
+
+static bool fs_qkey(httpd_req_t *req, const char *key, char *out, size_t n)
+{
+    char q[512];
+    char v[220];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK) {
+        return false;
+    }
+    if (httpd_query_key_value(q, key, v, sizeof(v)) != ESP_OK) {
+        return false;
+    }
+    url_decode(v);
+    snprintf(out, n, "%s", v);
+    return out[0] != '\0';
+}
+
+static bool fs_copy_file(const char *src, const char *dst)
+{
+    FILE *in = fopen(src, "rb");
+    if (!in) {
+        return false;
+    }
+    FILE *out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    char buf[1024];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+    }
+    fclose(in);
+    fclose(out);
+    if (!ok) {
+        remove(dst);
+    }
+    return ok;
+}
+
+static bool fs_copy_rec(const char *src, const char *dst, int depth)
+{
+    if (depth > 4) {
+        return false;
+    }
+    struct stat st;
+    if (stat(src, &st) != 0) {
+        return false;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return fs_copy_file(src, dst);
+    }
+    mkdir(dst, 0777);
+    DIR *d = opendir(src);
+    if (!d) {
+        return false;
+    }
+    struct dirent *e;
+    bool ok = true;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
+            continue;
+        }
+        char s2[176];
+        char d2[176];
+        if (snprintf(s2, sizeof(s2), "%s/%s", src, e->d_name) >= (int)sizeof(s2) ||
+            snprintf(d2, sizeof(d2), "%s/%s", dst, e->d_name) >= (int)sizeof(d2)) {
+            ok = false;
+            continue;
+        }
+        if (!fs_copy_rec(s2, d2, depth + 1)) {
+            ok = false;
+        }
+    }
+    closedir(d);
+    return ok;
+}
+
+/* src/dst 는 /flash 기준. dst 는 대상 폴더. */
+static esp_err_t http_files_copy_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char s[220], d[220];
+    if (!fs_qkey(req, "src", s, sizeof(s)) || !fs_qkey(req, "dst", d, sizeof(d))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"src/dst\"}");
+    }
+    char fs[176], fd[176];
+    if (!flashfs_path(s, fs, sizeof(fs)) || !flashfs_path(d, fd, sizeof(fd))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    const char *base = strrchr(fs, '/');
+    base = base ? base + 1 : fs;
+    char target[176];
+    if (snprintf(target, sizeof(target), "%s%s%s", fd, fd[0] ? "/" : "", base) >=
+        (int)sizeof(target)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"long\"}");
+    }
+    size_t fl = strlen(fs);
+    if (strncmp(target, fs, fl) == 0 && target[fl] == '/') {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"self\"}");
+    }
+    bool ok = fs_copy_rec(fs, target, 0);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" :
+                                    "{\"ok\":false,\"error\":\"copy\"}");
+}
+
+static esp_err_t http_files_move_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char s[220], d[220];
+    if (!fs_qkey(req, "src", s, sizeof(s)) || !fs_qkey(req, "dst", d, sizeof(d))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"src/dst\"}");
+    }
+    char fs[176], fd[176];
+    if (!flashfs_path(s, fs, sizeof(fs)) || !flashfs_path(d, fd, sizeof(fd))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    const char *base = strrchr(fs, '/');
+    base = base ? base + 1 : fs;
+    char target[176];
+    if (snprintf(target, sizeof(target), "%s%s%s", fd, fd[0] ? "/" : "", base) >=
+        (int)sizeof(target)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"long\"}");
+    }
+    bool ok = flashfs_rename(fs, target);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" :
+                                    "{\"ok\":false,\"error\":\"move\"}");
+}
+
+static esp_err_t http_files_mkdir_handler(httpd_req_t *req)
+{
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
+    char p[220];
+    if (!fs_qkey(req, "path", p, sizeof(p))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    char fp[176];
+    if (!flashfs_path(p, fp, sizeof(fp)) || fp[0] == '\0') {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"path\"}");
+    }
+    bool ok = flashfs_mkdir(fp);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" :
+                                    "{\"ok\":false,\"error\":\"mkdir\"}");
+}
+
 /* /flash/web/ 정적 파일: 업로드한 UI 로 기본 페이지를 대체한다. */
 static esp_err_t http_flashweb_handler(httpd_req_t *req)
 {
@@ -2900,6 +3286,60 @@ void http_start(void)
         .uri = "/",
         .method = HTTP_GET,
         .handler = http_root_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t app_ui = {
+        .uri = "/app",
+        .method = HTTP_GET,
+        .handler = http_home_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t addons_list = {
+        .uri = "/api/addons",
+        .method = HTTP_GET,
+        .handler = http_addons_list_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t addons_upload = {
+        .uri = "/api/addons/upload",
+        .method = HTTP_POST,
+        .handler = http_addons_upload_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t addons_toggle = {
+        .uri = "/api/addons/toggle",
+        .method = HTTP_POST,
+        .handler = http_addons_toggle_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t addons_delete = {
+        .uri = "/api/addons/delete",
+        .method = HTTP_POST,
+        .handler = http_addons_delete_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t addons_run = {
+        .uri = "/api/addons/run",
+        .method = HTTP_POST,
+        .handler = http_addons_run_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t fs_copy = {
+        .uri = "/api/files/copy",
+        .method = HTTP_POST,
+        .handler = http_files_copy_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t fs_move = {
+        .uri = "/api/files/move",
+        .method = HTTP_POST,
+        .handler = http_files_move_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t fs_mkdir = {
+        .uri = "/api/files/mkdir",
+        .method = HTTP_POST,
+        .handler = http_files_mkdir_handler,
         .user_ctx = NULL,
     };
     httpd_uri_t docs = {
@@ -3058,6 +3498,15 @@ void http_start(void)
     httpd_register_uri_handler(s_http, &files_del);
     httpd_register_uri_handler(s_http, &flashweb);
     httpd_register_uri_handler(s_http, &root);
+    httpd_register_uri_handler(s_http, &app_ui);
+    httpd_register_uri_handler(s_http, &addons_list);
+    httpd_register_uri_handler(s_http, &addons_upload);
+    httpd_register_uri_handler(s_http, &addons_toggle);
+    httpd_register_uri_handler(s_http, &addons_delete);
+    httpd_register_uri_handler(s_http, &addons_run);
+    httpd_register_uri_handler(s_http, &fs_copy);
+    httpd_register_uri_handler(s_http, &fs_move);
+    httpd_register_uri_handler(s_http, &fs_mkdir);
     httpd_register_uri_handler(s_http, &docs);
     httpd_register_uri_handler(s_http, &radio);
     httpd_register_uri_handler(s_http, &status);

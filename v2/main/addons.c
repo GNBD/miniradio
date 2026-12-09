@@ -12,6 +12,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -27,6 +28,10 @@
 #include "lua_mr.h"
 #include "addons.h"
 #include "ui_queue.h"
+#include "audio_stream.h"
+#include "ble.h"
+#include "decode.h"
+#include "wifi.h"
 
 static const char *TAG = "addons";
 
@@ -61,6 +66,65 @@ typedef struct {
 } bg_slot_t;
 
 static bg_slot_t s_bg[ADDON_MAX_BG];
+
+/* 애드온 앱 독점 모드: 백그라운드/디코더/웹/BT 를 잠시 끄고 애드온만 돌린다.
+   애드온이 네트워크/BT/라디오를 필요로 하면 Lua API 로 다시 켠다. */
+static uint8_t s_prev_wifi;
+static bool    s_prev_ble;
+static bool    s_prev_decode;
+
+static void addons_restrict_bg(void)
+{
+    s_prev_wifi = s_wifi_mode;
+    s_prev_ble = s_ble_on;
+    s_prev_decode = decode_running();
+    for (int i = 0; i < ADDON_MAX_BG; ++i) {
+        s_bg[i].stop = true;
+    }
+    if (s_prev_decode) {
+        decode_stop();
+    }
+    if (s_prev_ble) {
+        ble_set_enabled(false);
+    }
+    if (s_prev_wifi) {
+        wifi_off();
+    }
+    /* 메인 태스크에서만 호출된다(웹/콘솔 실행은 UI 큐로 위임). 그래서
+       여기서 WiFi/웹을 꺼도 httpd 자기정지 데드락이 없다. */
+}
+
+void addons_restore_bg(void)
+{
+    if (s_prev_ble) {
+        ble_set_enabled(true);
+    }
+    if (s_prev_wifi == 1 || s_prev_wifi == 3) {
+        wifi_start_ap();
+    } else if (s_prev_wifi == 2) {
+        wifi_sta_connect();
+    }
+    if (s_prev_decode) {
+        decode_start();
+    }
+    addons_bg_tick(now_ms() + 5000);
+}
+
+/* 전환 중 최소 로딩 화면 */
+void addons_loading_screen(const char *msg)
+{
+    if (!display_owner_is_current()) {
+        return;
+    }
+    display_fill_screen(UI_BG);
+    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2 - 16),
+                      "MINI RADIO", DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TC);
+    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2),
+                      msg ? msg : "LOADING...", DISPLAY_FONT_SMALL, UI_FG,
+                      UI_BG, DISPLAY_DATUM_TC);
+    display_flush();
+}
 
 /* ------------------------------------------------------------- 예제 */
 
@@ -155,8 +219,54 @@ static const char *EX_WATCH =
     "  last = rssi\n"
     "end\n";
 
-/* ------------------------------------------------------------- NVS */
+static const char *EX_WATERFALL =
+    "-- @type app\n"
+    "-- @name Waterfall\n"
+    "-- RSSI 기반 신호 히스토리 워터폴 (오른쪽으로 한 열씩)\n"
+    "local W = mr.SCREEN_W\n"
+    "local H = mr.SCREEN_H\n"
+    "local TOP, BOT = 30, 148\n"
+    "local function bcol(n)\n"
+    "  if n > 75 then return mr.COLOR_RED end\n"
+    "  if n > 55 then return mr.COLOR_ORANGE end\n"
+    "  if n > 30 then return mr.COLOR_GREEN end\n"
+    "  return mr.COLOR_ACCENT\n"
+    "end\n"
+    "local function header()\n"
+    "  mr.rect(0, 0, W, 27, mr.COLOR_BG, 0)\n"
+    "  mr.text(6, 4, string.format('%.3f MHz', mr.get_freq() / 1000000),\n"
+    "          mr.COLOR_ACCENT, 15)\n"
+    "  mr.text(6, 18, mr.get_mode() .. '  ' .. mr.get_band_name(),\n"
+    "          mr.COLOR_TEXT2, 8)\n"
+    "end\n"
+    "function main()\n"
+    "  mr.clear(mr.COLOR_BLACK)\n"
+    "  header()\n"
+    "  local x = 0\n"
+    "  while true do\n"
+    "    local rssi = mr.get_rssi()\n"
+    "    local snr = mr.get_snr()\n"
+    "    local d = rssi - 10\n"
+    "    if d < 0 then d = 0 end\n"
+    "    if d > 60 then d = 60 end\n"
+    "    local h = math.floor(d * (BOT - TOP) / 60)\n"
+    "    mr.rect(x, TOP, 1, BOT - TOP, mr.COLOR_BLACK, 0)\n"
+    "    if h > 0 then\n"
+    "      mr.rect(x, BOT - h, 1, h, bcol(math.floor(d * 100 / 60)), 0)\n"
+    "    end\n"
+    "    if x % 8 == 0 then\n"
+    "      header()\n"
+    "      mr.text(150, 18, string.format('RSSI %d  SNR %d', rssi, snr),\n"
+    "              mr.COLOR_TEXT, 8)\n"
+    "    end\n"
+    "    mr.flush()\n"
+    "    x = (x + 1) % W\n"
+    "    if mr.poll_input() == 'long' then mr.exit() end\n"
+    "    mr.sleep(70)\n"
+    "  end\n"
+    "end\n";
 
+/* ------------------------------------------------------------- NVS */
 static void pref_load(void)
 {
     nvs_handle_t h;
@@ -225,10 +335,11 @@ static uint32_t crc_of_file(const char *file)
 
 static void write_trust(void)
 {
-    static const char *names[] = {"signal.lua", "morse.lua", "watch.lua"};
-    char buf[256];
+    static const char *names[] = {"signal.lua", "morse.lua", "watch.lua",
+                                  "waterfall.lua"};
+    char buf[320];
     size_t o = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         o += (size_t)snprintf(buf + o, sizeof(buf) - o, "%08x %s\n",
                               (unsigned)crc_of_file(names[i]), names[i]);
     }
@@ -273,19 +384,22 @@ static void install_examples(void)
     struct {
         const char *name;
         const char *src;
-    } ex[3] = {
+    } ex[4] = {
         {"signal.lua", EX_SIGNAL},
         {"morse.lua", EX_MORSE},
         {"watch.lua", EX_WATCH},
+        {"waterfall.lua", EX_WATERFALL},
     };
-    for (int i = 0; i < 3; ++i) {
+    bool added = false;
+    for (int i = 0; i < 4; ++i) {
         char path[64];
         snprintf(path, sizeof(path), "%s/%s", ADDON_DIR, ex[i].name);
         if (flashfs_size(path) < 0) {
             flashfs_write_file(path, ex[i].src, strlen(ex[i].src), false);
+            added = true;
         }
     }
-    if (flashfs_size(TRUST_FILE) < 0) {
+    if (added || flashfs_size(TRUST_FILE) < 0) {
         write_trust();
     }
 }
@@ -609,6 +723,7 @@ done:
     if (src) {
         heap_caps_free(src);
     }
+    audio_stream_release();   /* 애드온이 연 웹 라디오/I2S 도 함께 끈다 */
     s_app_active = false;
     s_app_done = true;
     heap_caps_free(job);
@@ -666,16 +781,30 @@ bool addons_run_path(const char *path)
     s_app_exit = false;
     s_app_done = false;
     s_app_active = true;
+    addons_loading_screen("ADD-ON LOADING...");
+    addons_restrict_bg();
 
+    /* 내부 RAM 이 WiFi/BLE 로 줄면 12KB 연속 스택이 안 잡힌다.
+       Lua 힙은 PSRAM 이라 C 스택은 얕아도 되므로 단계적으로 줄여 재시도. */
     TaskHandle_t th = NULL;
-    BaseType_t rc = xTaskCreatePinnedToCore(app_task, "addon_app",
-                                            STACK_BYTES, job, 2, &th, 1);
+    static const uint32_t kStack[] = { STACK_BYTES, 8 * 1024, 6 * 1024 };
+    BaseType_t rc = pdFAIL;
+    for (size_t k = 0; k < sizeof(kStack) / sizeof(kStack[0]); ++k) {
+        rc = xTaskCreatePinnedToCore(app_task, "addon_app", kStack[k], job, 2,
+                                     &th, 1);
+        if (rc == pdPASS) {
+            break;
+        }
+    }
     if (rc != pdPASS) {
         s_app_active = false;
         heap_caps_free(job);
-        snprintf(s_err, sizeof(s_err), "E_MEM: task");
+        snprintf(s_err, sizeof(s_err), "E_MEM: task (int %u B)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         return false;
     }
+    /* 웹/콘솔에서도 실행되므로 애드온이 화면을 소유하도록 상태를 바꾼다. */
+    s_hmi = HMI_LUA;
     return true;
 }
 
@@ -753,8 +882,16 @@ static void bg_start(const char *file, uint32_t interval, bool root)
         s_bg[i].stop = false;
         snprintf(s_bg[i].file, sizeof(s_bg[i].file), "%s", file);
         s_bg[i].interval = interval;
-        if (xTaskCreatePinnedToCore(bg_task, "addon_bg", STACK_BYTES, job, 1,
-                                    &s_bg[i].task, 1) != pdPASS) {
+        static const uint32_t kBgStack[] = { STACK_BYTES, 8 * 1024, 6 * 1024 };
+        BaseType_t rc = pdFAIL;
+        for (size_t k = 0; k < sizeof(kBgStack) / sizeof(kBgStack[0]); ++k) {
+            rc = xTaskCreatePinnedToCore(bg_task, "addon_bg", kBgStack[k], job, 1,
+                                         &s_bg[i].task, 1);
+            if (rc == pdPASS) {
+                break;
+            }
+        }
+        if (rc != pdPASS) {
             s_bg[i].busy = false;
             heap_caps_free(job);
         }
@@ -857,6 +994,7 @@ void addons_bg_tick(uint32_t now)
 void addons_stop_all(void)
 {
     s_app_exit = true;
+    audio_stream_release();
     for (int i = 0; i < ADDON_MAX_BG; ++i) {
         s_bg[i].stop = true;
     }

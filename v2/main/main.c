@@ -37,6 +37,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
+#include "esp_core_dump.h"
 #include "esp_littlefs.h"
 #include "esp_heap_caps.h"
 #include "driver/i2c_master.h"
@@ -875,6 +876,19 @@ static void ble_time_poll(uint32_t now)
 
 /* ------------------------------------------------------------ 진단 로그 */
 
+/* 스택 여유가 1 KB 미만인 태스크를 경고한다 (정지/오버플로 조기 감지). */
+static void log_low_stacks(void)
+{
+    static TaskStatus_t ts[24];
+    UBaseType_t n = uxTaskGetSystemState(ts, 24, NULL);
+    for (UBaseType_t i = 0; i < n; ++i) {
+        if (ts[i].usStackHighWaterMark < 1024) {
+            ESP_LOGW(TAG, "low stack: %s  %u B free", ts[i].pcTaskName,
+                     (unsigned)ts[i].usStackHighWaterMark);
+        }
+    }
+}
+
 /* 1분에 한 번: 힙/PSRAM/스택 여유와 프레임 계측치를 남긴다.
    실기에서 장시간 돌린 뒤 추세를 보기 위한 것이고 화면에는 아무 영향이 없다. */
 static void health_log(uint32_t now)
@@ -891,17 +905,68 @@ static void health_log(uint32_t now)
 #ifdef CONFIG_ESP_TASK_WDT_EN
     wdt = true;
 #endif
-    ESP_LOGI(TAG, "health: int=%u int_min=%u int_blk=%u psram=%u psram_min=%u "
+    ESP_LOGI(TAG, "health: int=%u/%u min=%u blk=%u | psram=%u/%u min=%u blk=%u | "
                   "stack=%u wdt=%d flush=%u px=%u us=%u drop=%u/%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
              (unsigned)uxTaskGetStackHighWaterMark(NULL),
              wdt ? 1 : 0,
              (unsigned)flushes, (unsigned)pixels, (unsigned)us,
              (unsigned)ui_req_dropped(), (unsigned)display_cmd_dropped());
+    log_low_stacks();
+}
+
+/* 비정상 리셋(패닉/WDT/브라운아웃) 후 부팅 시 오류 화면.
+   coredump 가 flash 에 남아 있으면 함께 알린다. */
+static void crash_report_screen(void)
+{
+    char b[72];
+    size_t addr = 0, sz = 0;
+    bool core = (esp_core_dump_image_get(&addr, &sz) == ESP_OK && sz > 0);
+
+    display_fill_screen(0x0000);
+    display_draw_text((int16_t)(UI_W / 2), 8, "! SYSTEM ERROR !",
+                      DISPLAY_FONT_SMALL, 0xF800, 0x0000, DISPLAY_DATUM_TC);
+    snprintf(b, sizeof(b), "reset: %s", s_reset_reason);
+    display_draw_text(10, 30, b, DISPLAY_FONT_SMALL, 0xFFFF, 0x0000,
+                      DISPLAY_DATUM_TL);
+    snprintf(b, sizeof(b), "core dump: %s", core ? "saved" : "none");
+    display_draw_text(10, 48, b, DISPLAY_FONT_SMALL,
+                      core ? 0xFFE0 : 0x8410, 0x0000, DISPLAY_DATUM_TL);
+    snprintf(b, sizeof(b), "uptime: %lu s",
+             (unsigned long)(now_ms() / 1000));
+    display_draw_text(10, 66, b, DISPLAY_FONT_SMALL, 0xFFFF, 0x0000,
+                      DISPLAY_DATUM_TL);
+    snprintf(b, sizeof(b), "int RAM: %u B",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    display_draw_text(10, 84, b, DISPLAY_FONT_SMALL, 0xFFFF, 0x0000,
+                      DISPLAY_DATUM_TL);
+    display_draw_text(10, 108, "Hold button to boot",
+                      DISPLAY_FONT_TINY, 0x8410, 0x0000, DISPLAY_DATUM_TL);
+    display_flush();
+
+    /* 자동 진행 없음: 버튼을 약 0.8초 이상 누르고 있어야 부팅한다. */
+    uint32_t held = 0;
+    for (;;) {
+        if (gpio_get_level((gpio_num_t)BOARD_ENC_PUSH_GPIO) == 0) {
+            if (++held >= 16) {
+                break;
+            }
+        } else {
+            held = 0;
+        }
+        vTaskDelay(TICK_MS(50));
+    }
+    /* 한 번 보여준 뒤 지운다: 다음 부팅에서 같은 오류 화면을 반복하지 않는다 */
+    if (core) {
+        esp_core_dump_image_erase();
+    }
 }
 
 void app_main(void)
@@ -1038,6 +1103,15 @@ void app_main(void)
         brightness_apply();
         splash_show();
         splash_service_input();
+        {
+            /* recovery 부트로더를 거치면 reset reason 이 PANIC(4) 대신
+               SOFTWARE(3) 로 보인다. 그래서 coredump 존재로도 판단한다. */
+            size_t ca = 0, cs = 0;
+            bool core = (esp_core_dump_image_get(&ca, &cs) == ESP_OK && cs > 0);
+            if (s_reset_bad || core) {
+                crash_report_screen();
+            }
+        }
 #if EXLU_ENABLE
         /* littlefs 의 EXLU 선택 (없으면 즉시 통과) */
         exlu_boot_select();
@@ -1161,7 +1235,9 @@ void app_main(void)
     ui_boot_reveal();
     mod_runtime_init();
 
-    ble_init();
+    if (s_ble_on) {
+        ble_init();
+    }
     mr_console_start();
 
 #ifdef CONFIG_ESP_TASK_WDT_EN
@@ -1311,6 +1387,8 @@ void app_main(void)
         }
         mod_runtime_tick(now);
         if (addons_take_done()) {
+            addons_loading_screen("LOADING...");
+            addons_restore_bg();
             s_hmi = HMI_MENU;
             shell_return();
             display_flush();

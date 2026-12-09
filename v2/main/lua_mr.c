@@ -42,12 +42,13 @@
 #include "flashfs.h"
 #include "lang.h"
 #include "addons.h"
+#include "audio_stream.h"
 #include "lua_mr.h"
 
 static const char *MR_TAG = "mr";
 
 #define LUA_MEM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-#define LUA_MAX_INSTRUCTIONS 4000000
+#define LUA_MAX_INSTRUCTIONS 8000000
 
 typedef struct {
     bool app;
@@ -120,6 +121,14 @@ static int deny_app(lua_State *L)
 {
     lua_pushnil(L);
     lua_pushstring(L, "app only");
+    return 2;
+}
+
+/* 애드온은 /flash 읽기 전용: 자기 스택이 PSRAM 이라 flash 쓰기가 금지된다. */
+static int deny_ro(lua_State *L)
+{
+    lua_pushnil(L);
+    lua_pushstring(L, "read-only add-on");
     return 2;
 }
 
@@ -830,10 +839,8 @@ static int l_save_settings(lua_State *L)
     if (!ctx(L)->root) {
         return deny_root(L, "save_settings");
     }
-    uint32_t now = now_ms();
+    /* flash 쓰기는 메인 루프가 한다(애드온 스택은 PSRAM). */
     mark_change();
-    s_change_ms = now - SAVE_DELAY - 1;
-    save_flush(now);
     lua_pushboolean(L, true);
     return 1;
 }
@@ -1077,16 +1084,7 @@ static int l_fs_read(lua_State *L)
 
 static int l_fs_write(lua_State *L)
 {
-    const char *p = luaL_checkstring(L, 1);
-    size_t len = 0;
-    const char *data = luaL_checklstring(L, 2, &len);
-    char full[176];
-    if (!path_ok(L, p, full, sizeof(full))) {
-        return 2;
-    }
-    lua_pushboolean(L, flashfs_write_file(p, data, len,
-                                          lua_toboolean(L, 3) != 0));
-    return 1;
+    return deny_ro(L);
 }
 
 static int l_fs_size(lua_State *L)
@@ -1102,24 +1100,12 @@ static int l_fs_size(lua_State *L)
 
 static int l_fs_remove(lua_State *L)
 {
-    const char *p = luaL_checkstring(L, 1);
-    char full[176];
-    if (!path_ok(L, p, full, sizeof(full))) {
-        return 2;
-    }
-    lua_pushboolean(L, flashfs_remove(p));
-    return 1;
+    return deny_ro(L);
 }
 
 static int l_fs_mkdir(lua_State *L)
 {
-    const char *p = luaL_checkstring(L, 1);
-    char full[176];
-    if (!path_ok(L, p, full, sizeof(full))) {
-        return 2;
-    }
-    lua_pushboolean(L, flashfs_mkdir(p));
-    return 1;
+    return deny_ro(L);
 }
 
 /* ------------------------------------------------------------- 입력/시간 */
@@ -1243,30 +1229,53 @@ static int l_exit(lua_State *L)
 
 static int l_log(lua_State *L)
 {
+    /* 로그는 파일 대신 펌웨어 로그로만 남긴다(애드온은 /flash 쓰기 금지). */
     const char *msg = luaL_checkstring(L, 1);
-    char path[80];
-    char base[40];
-    snprintf(base, sizeof(base), "%s", ctx(L)->file);
-    char *dot = strrchr(base, '.');
-    if (dot) {
-        *dot = '\0';
-    }
-    snprintf(path, sizeof(path), "addons/%s.log", base);
-    char line[160];
-    uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
-    int n = snprintf(line, sizeof(line), "%u.%03u %s\n",
-                     (unsigned)(ms / 1000), (unsigned)(ms % 1000), msg);
-    /* 로그는 64 KB 를 넘으면 새로 시작한다 (무한 증가 방지) */
-    if (flashfs_size(path) > 64 * 1024) {
-        flashfs_write_file(path, line, (size_t)n, false);
-    } else {
-        flashfs_write_file(path, line, (size_t)n, true);
-    }
+    ESP_LOGI("addon", "%s: %s", ctx(L)->file, msg);
     return 0;
 }
 
-/* ------------------------------------------------------------- 네트워크 */
+/* --------------------------------------------------------- 웹 라디오/I2S */
 
+static int l_i2s_setup(lua_State *L)
+{
+    int bclk = (int)luaL_checkinteger(L, 1);
+    int lrck = (int)luaL_checkinteger(L, 2);
+    int din = (int)luaL_checkinteger(L, 3);
+    int mclk = (int)luaL_optinteger(L, 4, -1);
+    int rate = (int)luaL_optinteger(L, 5, 44100);
+    lua_pushboolean(L,
+                    audio_stream_setup(bclk, lrck, din, mclk, rate) == ESP_OK);
+    return 1;
+}
+
+static int l_audio_play(lua_State *L)
+{
+    const char *u = luaL_checkstring(L, 1);
+    lua_pushboolean(L, audio_stream_play(u) == ESP_OK);
+    return 1;
+}
+
+static int l_audio_stop(lua_State *L)
+{
+    (void)L;
+    audio_stream_stop();
+    return 0;
+}
+
+static int l_audio_volume(lua_State *L)
+{
+    audio_stream_set_volume((int)luaL_checkinteger(L, 1));
+    return 0;
+}
+
+static int l_audio_active(lua_State *L)
+{
+    lua_pushboolean(L, audio_stream_active());
+    return 1;
+}
+
+/* ------------------------------------------------------------- 네트워크 */
 static int l_wifi_status(lua_State *L)
 {
     lua_newtable(L);
@@ -1367,6 +1376,9 @@ static const luaL_Reg s_radio_funcs[] = {
     {"poll_input", l_poll_input}, {"input_text", l_input_text},
     {"millis", l_millis}, {"sleep", l_sleep}, {"exit", l_exit},
     {"log", l_log},
+    {"i2s_setup", l_i2s_setup}, {"audio_play", l_audio_play},
+    {"audio_stop", l_audio_stop}, {"audio_volume", l_audio_volume},
+    {"audio_active", l_audio_active},
     {"wifi_status", l_wifi_status}, {"http_get", l_http_get},
     {"clear", l_clear}, {"rect", l_rect}, {"text", l_text},
     {"line", l_line}, {"pixel", l_pixel}, {"circle", l_circle},

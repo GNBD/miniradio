@@ -47,7 +47,8 @@ idf_component_register(
 target_compile_options(${COMPONENT_LIB} PRIVATE -w)
 
 # ESP32-S3: 32비트 정수 + float 숫자형 (메모리/성능 우선)
+# LUA_USE_C89 는 luaconf.h 가 `defined()` 로 검사하므로 0 으로 정의하면
+# 오히려 C89 경로가 켜진다. 정의하지 않는다.
 target_compile_definitions(${COMPONENT_LIB} PUBLIC
     LUA_32BITS=1
-    LUA_USE_C89=0
 )

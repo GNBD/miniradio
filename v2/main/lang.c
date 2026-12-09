@@ -332,10 +332,18 @@ static bool load_lua_pack(const char *code)
     }
     bool ok = false;
     if (rc == LUA_OK && lua_istable(L, -1)) {
-        lua_pushcfunction(L, l_out);
-        lua_pushvalue(L, -2);
-        if (lua_pcall(L, 1, 0, 0) == LUA_OK) {
-            ok = true;
+        /* 테이블을 pairs 로 순회하며 out(k, v) 를 호출한다.
+           (out 을 테이블 하나로 직접 부르면 luaL_checkstring 이 실패한다) */
+        if (luaL_loadbufferx(L, s_lua_script, strlen(s_lua_script),
+                             "=langpack", "t") == LUA_OK) {
+            lua_pushvalue(L, -2);          /* 테이블을 ... 인자로 전달 */
+            if (lua_pcall(L, 1, 0, 0) == LUA_OK) {
+                ok = true;
+            } else {
+                ESP_LOGW(TAG, "%s: %s", path, lua_tostring(L, -1));
+            }
+        } else {
+            ESP_LOGW(TAG, "%s: script", path);
         }
     } else if (rc != LUA_OK) {
         ESP_LOGW(TAG, "%s: %s", path, lua_tostring(L, -1));

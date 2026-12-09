@@ -31,7 +31,8 @@ uint8_t s_bw[3] = {1, 3, 1};   /* FM 110 kHz (AUTO not supported on FMRX 3.0) */
 int32_t s_bfo;
 uint8_t s_brightness = 100;
 bool    s_power_save;
-bool    s_ble_on = true;       /* BLE 광고 ON */
+bool    s_ble_on = false;      /* BLE 광고 ON — 기본 OFF(WiFi/웹 우선).
+                                  Settings > Bluetooth 에서 켜면 지연 초기화 */
 int     s_ble_state;           /* 0=끊김, 1=연결중, 2=연결완료 */
 bool    s_rds_on = true;
 bool    s_stereo_force = false;

@@ -16,7 +16,24 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
-CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
+# Wi-Fi/LWIP 버퍼를 PSRAM 에서도 할당한다. 내부 RAM 이 BLE 와 WiFi 드라이버를
+# 동시에 감당하지 못해 "malloc buffer fail" 로 wifi init 이 실패하던 문제 해결.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# 내부 RAM 절약: RX/TX 버퍼 수를 기본값보다 줄인다.
+# static RX 는 내부 RAM+IRAM 을 쓰므로 최소로, TX 는 dynamic 으로 옮긴다.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_TX_BUFFER_TYPE=1
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+# static RX 를 2 로 줄였으므로 BA window 도 그 절반 이하로 맞춘다(빌드 검사).
+CONFIG_ESP_WIFI_RX_BA_WIN=2
+# RX 버퍼를 IRAM 에 두지 않아 내부 IRAM/RAM 을 아낀다.
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+
+# ---- 진단: 패닉 시 coredump 를 flash(coredump 파티션)에 남긴다 ----
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+# 태스크별 스택 워터마크 진단(health 로그에서 부족 태스크 경고)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 
 # ---- Partition ----
 CONFIG_PARTITION_TABLE_CUSTOM=y
@@ -36,6 +53,12 @@ CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
+# NimBLE 힙을 PSRAM 에 둔다. 내부 RAM 은 WiFi/BLE 동시 구동 시 부족해
+# WiFi 드라이버 init(malloc buffer fail)이 실패했다.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+
+# ---- 안정성: 멈춤(태스크 WDT)은 리셋으로 복구하고, 다음 부팅에 오류 화면을 띄운다 ----
+CONFIG_ESP_TASK_WDT_PANIC=y
 
 # ---- Task watchdog: 메인 루프가 멈추면 자동 리셋 ----
 CONFIG_ESP_TASK_WDT_EN=y

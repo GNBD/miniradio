@@ -22,6 +22,7 @@
 #include "ui_files.h"
 #include "ui_addons.h"
 #include "ui_lang.h"
+#include "addons.h"
 
 static const char *TAG = "uiqueue";
 
@@ -107,6 +108,9 @@ int ui_req_drain(void)
         case UI_REQ_REDRAW_CURRENT:
             ui_refresh_top();
             display_flush();
+            break;
+        case UI_REQ_RUN_ADDON:
+            addons_run_path(r.text);
             break;
         default:
             ESP_LOGW(TAG, "unknown request %u", (unsigned)r.kind);

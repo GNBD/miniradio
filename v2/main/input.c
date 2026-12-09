@@ -204,8 +204,13 @@ void on_encoder(int d)
         addons_input(d > 0 ? ADDON_IN_RIGHT : ADDON_IN_LEFT);
         return;
     }
-    /* 애니메이션 중이면 입력 즉시 중단하고 최종 화면으로 간다 */
-    anim_cancel();
+    /* 애니메이션 중이면 입력 즉시 중단하고 최종 화면으로 간다.
+       단 메뉴(HMI_MENU)는 여기서 취소하면 shell_move 가 "애니메이션 중"을
+       감지하지 못해 부분 갱신만 해 화면이 깨진다. 메뉴는 shell_move 가
+       취소와 전체 재드로우를 함께 처리한다. */
+    if (s_hmi != HMI_MENU) {
+        anim_cancel();
+    }
     uint32_t now = now_ms();
     s_last_input_ms = now;
     if (s_screen_off) {
@@ -383,6 +388,10 @@ void on_encoder(int d)
     case HMI_DECODE_CFG:
         s_nav_ms = now;
         decode_cfg_move(d);
+        break;
+    case HMI_DECODE_MENU:
+        s_nav_ms = now;
+        decode_menu_move(d);
         break;
     case HMI_SEEK: {
         if (!s_radio_ok) {
@@ -709,9 +718,7 @@ void on_button(bool long_press)
             if (decode_detail_open()) {
                 decode_detail_close();
             } else {
-                decode_stop();
-                s_nav_ms = now;
-                app_back();
+                decode_menu_open();
                 return;
             }
         } else if (decode_mode_is_list()) {
@@ -732,6 +739,14 @@ void on_button(bool long_press)
             shell_return();
         } else {
             decode_cfg_press();
+        }
+        return;
+    }
+    if (s_hmi == HMI_DECODE_MENU) {
+        if (long_press) {
+            decode_menu_close();
+        } else {
+            decode_menu_press();
         }
         return;
     }
@@ -843,6 +858,7 @@ void on_button(bool long_press)
     case HMI_LANG:
     case HMI_LUA:
     case HMI_DECODE_CFG:
+    case HMI_DECODE_MENU:
     case HMI_WIFI_SAVED:
     case HMI_FILES_VIEW:
         break;

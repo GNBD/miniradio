@@ -1085,8 +1085,14 @@ void opt_apply(int page, int item, int idx)
             break;
         case ST_BLUETOOTH:
             s_ble_on = (idx == 0);
+            if (s_ble_on) {
+                /* BLE 는 내부 RAM 을 크게 쓴다: WiFi/웹을 먼저 끄고 켠다. */
+                wifi_off();
+                toast("BLE ON (WI-FI OFF)");
+            } else {
+                toast("BLE OFF");
+            }
             ble_set_enabled(s_ble_on);
-            toast(s_ble_on ? "BLE ON" : "BLE OFF");
             mark_change();
             ui_refresh_top();
             break;

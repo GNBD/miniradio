@@ -60,32 +60,21 @@ const char *ui_bw_label(const ui_state_t *s)
 
 /* ------------------------------------------------------------- 공통 */
 
-/* UTF-8 문자열에서 n 바이트 앞의 문자 경계(불완전한 꼬리는 버림)를 돌려준다. */
+/* 마지막 UTF-8 문자 하나를 뺀 새 길이를 돌려준다.
+   (항상 n 보다 작다: 호출부 fit_text 의 자르기 루프가 반드시 진행한다.) */
 size_t utf8_len_before(const char *s, size_t n)
 {
-    size_t i = n;
-    while (i > 0) {
-        unsigned char c = (unsigned char)s[i - 1];
-        if ((c & 0x80) == 0) {
-            return i;                       /* ASCII 1바이트 */
-        }
-        size_t j = i;
-        while (j > 0 && (((unsigned char)s[j - 1]) & 0xC0) == 0x80) {
-            --j;                            /* 연속 바이트의 리드까지 */
-        }
-        if (j == 0) {
-            return 0;
-        }
-        unsigned char lead = (unsigned char)s[j - 1];
-        size_t need = ((lead & 0xE0) == 0xC0) ? 2
-                    : ((lead & 0xF0) == 0xE0) ? 3
-                    : ((lead & 0xF8) == 0xF0) ? 4 : 1;
-        if (i - (j - 1) == need) {
-            return i;                       /* 완전한 문자 */
-        }
-        return j - 1;                       /* 불완전: 리드 바이트 앞에서 자른다 */
+    if (!s || n == 0) {
+        return 0;
     }
-    return 0;
+    size_t j = n;
+    while (j > 0 && (((unsigned char)s[j - 1]) & 0xC0) == 0x80) {
+        --j;                                /* 연속 바이트의 리드 앞까지 */
+    }
+    if (j == 0) {
+        return 0;                           /* 고아 연속 바이트만 있음 */
+    }
+    return (j > 1) ? j - 1 : 0;             /* 리드 바이트 앞에서 자른다 */
 }
 
 uint16_t fit_text(char *out, size_t outsz, const char *text,
@@ -100,9 +89,13 @@ uint16_t fit_text(char *out, size_t outsz, const char *text,
         return 0;
     }
     size_t n = strlen(out);
+    /* 안전장치: 문자 경계 계산이 실패해도 루프가 반드시 끝난다. */
     while (n > 0 && display_text_width(out, font) > (uint16_t)maxw) {
-        /* 바이트가 아니라 UTF-8 문자 경계에서 자른다 */
+        size_t prev = n;
         n = utf8_len_before(out, n);
+        if (n >= prev) {
+            n = prev - 1;               /* 진행 보장 */
+        }
         out[n] = '\0';
     }
     return display_text_width(out, font);

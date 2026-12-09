@@ -192,7 +192,7 @@ void addons_move(int d)
         return;
     }
     s_cur = (s_cur + d + rows()) % rows();
-    reload();
+    /* 목록은 이동 중에 바뀌지 않는다: 재스캔/CRC 없이 다시 그리기만 한다. */
     addons_draw();
 }
 

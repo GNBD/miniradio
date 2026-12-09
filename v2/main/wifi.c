@@ -15,6 +15,7 @@
 #include "esp_netif.h"
 #include "esp_event.h"
 #include "esp_netif_sntp.h"
+#include "esp_heap_caps.h"
 #include "app.h"
 #include "flashfs.h"
 #include "wifi.h"
@@ -350,8 +351,21 @@ esp_err_t wifi_setup_connect(const char *ssid, const char *pass)
 void wifi_scan_start(void)
 {
     if (!s_wifi_started || (s_wifi_mode != 2 && s_wifi_mode != 3)) {
-        if (wifi_boot(WIFI_MODE_STA) != ESP_OK ||
-            wifi_start_now() != ESP_OK) {
+        esp_err_t e = wifi_boot(WIFI_MODE_STA);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "scan: wifi_boot failed (%s), int=%u blk=%u",
+                     esp_err_to_name(e),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+            toast("WIFI ERR");
+            return;
+        }
+        e = wifi_start_now();
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "scan: wifi_start failed (%s), int=%u blk=%u",
+                     esp_err_to_name(e),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
             toast("WIFI ERR");
             return;
         }
@@ -361,7 +375,10 @@ void wifi_scan_start(void)
     s_scan_done = false;
     s_scan_n = 0;
     s_scan_running = true;
-    if (esp_wifi_scan_start(NULL, false) != ESP_OK) {
+    esp_err_t se = esp_wifi_scan_start(NULL, false);
+    if (se != ESP_OK) {
+        ESP_LOGE(TAG, "scan: esp_wifi_scan_start failed (%s), mode=%u started=%d",
+                 esp_err_to_name(se), (unsigned)s_wifi_mode, (int)s_wifi_started);
         s_scan_running = false;
         toast("SCAN ERR");
     }

@@ -20,6 +20,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_err.h"
@@ -822,6 +823,54 @@ const char *decode_mode_str(void)
 
 int decode_gpio(void) { return s_gpio; }
 int decode_level(void) { return s_level; }
+
+/* 슬롯 모드 진행률/남은 시간 (FT8/FT4/JS8/WSPR) */
+int decode_slot_progress(void)
+{
+    if (!s_running || s_win_len <= 0) {
+        return 0;
+    }
+    int p = s_win_pos * 100 / s_win_len;
+    return p < 0 ? 0 : (p > 100 ? 100 : p);
+}
+
+int decode_slot_left_ms(void)
+{
+    if (!s_running || s_win_len <= 0) {
+        return 0;
+    }
+    int left = s_win_len - s_win_pos;
+    if (left < 0) {
+        left = 0;
+    }
+    return left * 1000 / DECODE_FS;
+}
+
+int decode_mode_period_ms(void)
+{
+    int pm = 0, am = 0;
+    mode_window_samples(s_mode, &pm, &am);
+    return pm;
+}
+
+int decode_mode(void) { return s_mode; }
+
+/* 모드별 대표 호출 주파수 (HF, USB/LSB). */
+uint32_t decode_mode_qrg(int mode)
+{
+    switch (mode) {
+    case DECODE_MODE_CW:     return 7030000u;   /* 40m CW */
+    case DECODE_MODE_RTTY:   return 14083000u;  /* 20m RTTY */
+    case DECODE_MODE_PSK31:  return 14070000u;  /* 20m PSK */
+    case DECODE_MODE_SSTV:   return 14230000u;  /* 20m SSTV */
+    case DECODE_MODE_FT8:    return 14074000u;  /* 20m FT8 */
+    case DECODE_MODE_FT4:    return 7047500u;   /* 40m FT4 */
+    case DECODE_MODE_WSPR:   return 14095600u;  /* 20m WSPR */
+    case DECODE_MODE_JS8:    return 14078000u;  /* 20m JS8 */
+    case DECODE_MODE_OLIVIA: return 14071500u;  /* 20m Olivia */
+    default:                 return 14074000u;
+    }
+}
 
 const char *decode_text(void) { return s_text; }
 

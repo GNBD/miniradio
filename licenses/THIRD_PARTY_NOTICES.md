@@ -52,3 +52,11 @@ This project includes or references the following third-party software and licen
 ## SSB Patch Data
 - Origin: Silicon Labs (AN332)
 - License: verify separately before redistribution
+
+## Lucide Icons (ISC)
+
+24x24 menu and Decode tile icons in `v2/main/ui/ui_icons.h` and `v2/main/ui/ui_dx_icons.h` are rasterized from [Lucide](https://lucide.dev). See `licenses/lucide-ISC.txt`.
+
+## minimp3 (CC0-1.0)
+
+MP3 decoder in `v2/components/minimp3` (https://github.com/lieff/minimp3). See `licenses/minimp3.txt`.

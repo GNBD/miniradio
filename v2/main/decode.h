@@ -45,6 +45,11 @@ bool        decode_running(void);
 const char *decode_mode_str(void);
 int         decode_gpio(void);
 int         decode_level(void);
+int         decode_slot_progress(void);   /* 0..100, 슬롯 모드 */
+int         decode_slot_left_ms(void);
+int         decode_mode_period_ms(void);
+int         decode_mode(void);
+uint32_t    decode_mode_qrg(int mode);   /* 모드 대표 호출 주파수(Hz) */
 const char *decode_text(void);
 int         decode_text_lines(void);
 void        decode_text_line(int idx, char *out, int cap);

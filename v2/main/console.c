@@ -188,8 +188,35 @@ static void exec_line(char *line)
             out(ui_req_push(UI_REQ_OPEN_SCREEN, scr, NULL) ? "ok\r\n"
                                                            : "busy\r\n");
         }
+    } else if (strcmp(line, "mrwifi") == 0) {
+        /* 개발용 Wi-Fi 진단 */
+        char buf[160];
+        if (arg && strcmp(arg, "scan") == 0) {
+            wifi_scan_start();
+            out("scan started\r\n");
+        } else {
+            snprintf(buf, sizeof(buf),
+                     "mode=%u started=%d sta=%d scan_run=%u done=%d n=%u "
+                     "int=%u blk=%u err=%s\r\n",
+                     (unsigned)s_wifi_mode, (int)s_wifi_started,
+                     (int)s_sta_connected, (unsigned)s_scan_running,
+                     (int)s_scan_done, (unsigned)s_scan_n,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                     s_wifi_err);
+            out(buf);
+        }
+    } else if (strcmp(line, "mrcrash") == 0) {
+        /* 개발용: 의도적 패닉으로 coredump/오류 화면 경로를 검증한다 */
+        out("crashing...\r\n");
+        vTaskDelay(pdMS_TO_TICKS(150));
+        abort();
+    } else if (strcmp(line, "mraddon") == 0) {
+        char rel[96];
+        snprintf(rel, sizeof(rel), "addons/%s", arg ? arg : "");
+        out(ui_req_push(UI_REQ_RUN_ADDON, 0, rel) ? "queued\r\n" : "busy\r\n");
     } else if (line[0]) {
-        out("mrput / mrls / mrdel / mrscreen / mrhelp\r\n");
+        out("mrput / mrls / mrdel / mrscreen / mrwifi / mrcrash\r\n");
     }
     prompt();
 }

@@ -24,7 +24,8 @@ extern "C" {
 
 #define ADDON_MAX       32
 #define ADDON_MAX_BG    4
-#define ADDON_SCRIPT_MAX (32 * 1024)
+/* 스크립트는 PSRAM 에 올리므로 크게 잡아도 내부 RAM 을 쓰지 않는다. */
+#define ADDON_SCRIPT_MAX (64 * 1024)
 
 typedef struct {
     char     file[40];      /* "signal.lua" */
@@ -65,6 +66,8 @@ void addons_request_exit(void);
 bool addons_exit_requested(void);
 bool addons_take_done(void);
 void addons_bg_tick(uint32_t now);
+void addons_restore_bg(void);
+void addons_loading_screen(const char *msg);
 void addons_stop_all(void);
 const char *addons_last_error(void);
 

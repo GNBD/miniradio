@@ -18,6 +18,7 @@
 
 #include "esp_log.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_mac.h"
 
 #include "nimble/nimble_port.h"
@@ -53,6 +54,7 @@ static volatile int s_pending;        /* GAP 스레드가 기록한 새 상태 *
 static volatile bool s_ble_dirty;
 static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static bool s_enabled;                /* 광고 허용 여부 */
+static bool s_inited;                 /* NimBLE 스택 초기화 완료 */
 
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 
@@ -444,6 +446,18 @@ ble_host_task(void *param)
 
 void ble_init(void)
 {
+    if (s_inited) {
+        return;
+    }
+    /* 내부 RAM 이 부족하면 NimBLE 초기화가 크래시를 낸다: 먼저 확인. */
+    size_t avail = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (avail < 46000) {
+        ESP_LOGE(BLE_TAG, "BLE skipped: internal RAM %u B", (unsigned)avail);
+        s_enabled = false;
+        s_ble_on = false;
+        return;
+    }
+    s_inited = true;
     s_enabled = s_ble_on;
 
     esp_err_t err = nimble_port_init();
@@ -486,6 +500,12 @@ void ble_init(void)
 void ble_set_enabled(bool on)
 {
     s_enabled = on;
+    if (!s_inited) {
+        if (on) {
+            ble_init();      /* 지연 초기화 */
+        }
+        return;              /* 아직 초기화 전이면 광고 조작 금지 */
+    }
     if (!on) {
         ble_stop_adv();
         ble_set_state(0);

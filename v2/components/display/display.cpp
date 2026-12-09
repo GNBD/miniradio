@@ -316,7 +316,11 @@ static esp_err_t backlight_level(uint8_t percent);
 
 bool display_owner_is_current(void)
 {
-    return s_in_drain || s_owner == NULL ||
+    /* Only the task that owns the display may touch the sprite/panel.
+       s_in_drain must NOT make other tasks look like the owner: during a
+       deferred drain the httpd/BLE/console task would then draw directly
+       into the same PSRAM sprite and corrupt the frame. */
+    return s_owner == NULL ||
            xTaskGetCurrentTaskHandle() == s_owner;
 }
 
@@ -586,46 +590,8 @@ esp_err_t display_flush(void)
         int32_t stride = s_sprite->width();
         int32_t sx = x, sy = y, sw = w, sh = h;
 
-        /* 부분 갱신: dirty 영역 중 실제로 픽셀이 바뀐 행/열만 보낸다.
-           정지 화면의 재그리기나 애드온/디코더의 작은 변화가
-           전체 화면 전송이 되는 것을 막는다. */
-        if (s_shadow) {
-            int32_t top = h, bot = -1, left = w, right = -1;
-            for (int32_t row = 0; row < h; ++row) {
-                const uint16_t *src = buf + (int32_t)(y + row) * stride + x;
-                const uint16_t *dst = s_shadow + (int32_t)(y + row) * stride + x;
-                if (memcmp(src, dst, (size_t)w * 2) == 0) {
-                    continue;
-                }
-                if (row < top) {
-                    top = row;
-                }
-                bot = row;
-                int32_t c0 = 0;
-                while (c0 < w && src[c0] == dst[c0]) {
-                    ++c0;
-                }
-                int32_t c1 = w - 1;
-                while (c1 > c0 && src[c1] == dst[c1]) {
-                    --c1;
-                }
-                if (c0 < left) {
-                    left = c0;
-                }
-                if (c1 > right) {
-                    right = c1;
-                }
-            }
-            if (bot < top) {
-                /* 바뀐 픽셀 없음: 전송할 것이 없다 */
-                dirty_reset();
-                return ESP_OK;
-            }
-            sx = x + left;
-            sy = y + top;
-            sw = right - left + 1;
-            sh = bot - top + 1;
-        }
+        /* 안정성 우선: dirty 영역을 그대로 전송한다.
+           (픽셀 단위 부분 최적화는 빠른 갱신에서 잔상/깨짐을 유발했다.) */
 
         s_tft.startWrite();
         s_tft.setAddrWindow(sx, sy, sw, sh);
@@ -634,13 +600,6 @@ esp_err_t display_flush(void)
         }
         s_tft.endWrite();
 
-        if (s_shadow) {
-            for (int32_t row = 0; row < h; ++row) {
-                memcpy(s_shadow + (int32_t)(y + row) * stride + x,
-                       buf + (int32_t)(y + row) * stride + x,
-                       (size_t)w * 2);
-            }
-        }
         s_flush_us += (uint64_t)(esp_timer_get_time() - t0);
         s_flush_pixels += (uint32_t)(sw * sh);
         ++s_flush_count;

@@ -26,6 +26,7 @@ enum {
     UI_REQ_OPEN_SCREEN,     /* arg: UI_SCREEN_* */
     UI_REQ_FLUSH,           /* flush dirty area only */
     UI_REQ_REDRAW_CURRENT,  /* redraw whatever screen is open */
+    UI_REQ_RUN_ADDON,       /* text: "addons/x.lua" — 메인 태스크에서 실행 */
 };
 
 enum {

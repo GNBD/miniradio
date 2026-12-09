@@ -13,6 +13,7 @@
 #include "band.h"
 
 #include "ui_custom.h"
+#include "ui_int.h"
 #include "ui_custom_layout.h"
 #include "ui_runtime.h"
 #include "decode.h"
@@ -147,7 +148,9 @@ static void fit(char *out, size_t n, const char *src, display_font_t f, int maxw
     snprintf(out, n, "%s", src ? src : "");
     size_t len = strlen(out);
     while (len > 0 && display_text_width(out, f) > (uint16_t)maxw) {
-        out[--len] = '\0';
+        /* 바이트가 아니라 UTF-8 문자 경계에서 자른다 (한글 깨짐 방지) */
+        len = utf8_len_before(out, len);
+        out[len] = '\0';
     }
 }
 
@@ -338,7 +341,8 @@ static void fit_pct(char *out, size_t n, const char *src, display_font_t f,
     snprintf(out, n, "%.*s", (int)(n - 1), src ? src : "");
     size_t len = strlen(out);
     while (len > 0 && display_text_width_pct(out, f, pct) > (uint16_t)maxw) {
-        out[--len] = '\0';
+        len = utf8_len_before(out, len);
+        out[len] = '\0';
     }
 }
 
