@@ -110,6 +110,23 @@ esp_err_t display_fill_round_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
 esp_err_t display_draw_round_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
                                   uint16_t r, uint16_t color_rgb565);
 
+/** @brief 원 채우기 (정수 좌표) */
+esp_err_t display_fill_circle(int16_t cx, int16_t cy, uint16_t r,
+                              uint16_t color_rgb565);
+
+/** @brief 원 테두리 (1px, 정수 좌표) */
+esp_err_t display_draw_circle(int16_t cx, int16_t cy, uint16_t r,
+                              uint16_t color_rgb565);
+
+/** @brief 원호 (0도 = 12시, 시계방향, r_in..r_out 두께) */
+esp_err_t display_draw_arc(int16_t cx, int16_t cy, uint16_t r_out,
+                           uint16_t r_in, uint16_t end_deg,
+                           uint16_t color_rgb565);
+
+/** @brief 스프라이트에서 픽셀 읽기 (RGB565, x/y/w/h 순) */
+esp_err_t display_read_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
+                            uint16_t *out);
+
 /**
  * @brief 텍스트 출력 (불투명 bg, datum 기준 정렬)
  * @return 실제 그려진 폭(px)

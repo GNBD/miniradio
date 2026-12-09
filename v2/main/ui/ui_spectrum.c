@@ -184,11 +184,26 @@ static void sstv_image(int x, int y, int w, int h)
     }
 }
 
+static bool s_dx_full = true;
+
 /* 디코더 전용 대화면.
    상단 한 줄만 주파수 + 모드/상태 헤더로 두고, 나머지 전체를 디코더가 쓴다. */
+void ui_decode_force_full(void)
+{
+    s_dx_full = true;
+}
+
 void ui_decode_refresh(void)
 {
-    display_fill_screen(UI_BG);
+    /* 화면에 들어올 때만 전체를 지운다. 갱신은 카드 영역만 다시 그려
+       지우기/그리기가 패널에 나뉘어 노출되지 않게 한다. */
+    if (s_dx_full) {
+        display_fill_screen(UI_BG);
+        s_dx_full = false;
+    } else {
+        display_fill_rect(0, 0, UI_W, 18, UI_BG);
+        display_fill_rect(6, 21, UI_W - 12, UI_H - 23, UI_PANEL);
+    }
 
     char num[16];
     const char *unit = "";
@@ -213,12 +228,40 @@ void ui_decode_refresh(void)
     display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
                             10, UI_PANEL);
 
-    bool sstv = strcmp(decode_mode_str(), "SSTV") == 0;
+    const char *mode = decode_mode_str();
+    bool sstv = strcmp(mode, "SSTV") == 0;
+    bool ft = (strcmp(mode, "FT4") == 0 || strcmp(mode, "FT8") == 0);
+    if (ft) {
+        /* FT4/FT8: 아직 디코더가 없다 — 골격만 보여 주고 조용히 NO SIGNAL */
+        display_draw_round_rect((int16_t)(x + 4), (int16_t)(y + 4),
+                                (uint16_t)(w - 8), (uint16_t)(h - 24), 6,
+                                UI_LINE);
+        display_draw_text((int16_t)(x + 6), (int16_t)(y + 8), mode,
+                          DISPLAY_FONT_TINY, UI_ACC_HI, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        display_draw_text((int16_t)(x + w - 6), (int16_t)(y + 8), "15 s",
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
+                          DISPLAY_DATUM_TR);
+        for (int i = 0; i < 4; ++i) {
+            display_draw_text((int16_t)(x + 10),
+                              (int16_t)(y + 24 + i * 12), "--:--  ---",
+                              DISPLAY_FONT_TINY, UI_TRACK, UI_PANEL,
+                              DISPLAY_DATUM_TL);
+        }
+        display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 34),
+                          "NO SIGNAL", DISPLAY_FONT_SMALL, UI_MUTED, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 11),
+                          "TURN:TUNE  CLICK:MODE  HOLD:EXIT",
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
+                          DISPLAY_DATUM_TL);
+        return;
+    }
     if (sstv) {
         sstv_image(x + 4, y + 4, w - 8, h - 20);
         display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 11),
                           err ? "SSTV  ADC ERROR"
-                              : "SSTV  TURN:GPIO  CLICK:MODE  HOLD:EXIT",
+                              : "SSTV  TURN:TUNE  CLICK:MODE  HOLD:EXIT",
                           DISPLAY_FONT_TINY, err ? UI_RED : UI_MUTED,
                           UI_PANEL, DISPLAY_DATUM_TL);
         return;
@@ -261,7 +304,7 @@ void ui_decode_refresh(void)
     }
 
     display_draw_text((int16_t)(x + 6), (int16_t)(y + h - 11),
-                      "TURN:GPIO  CLICK:MODE  HOLD:EXIT",
+                      "TURN:TUNE  CLICK:MODE  HOLD:EXIT",
                       DISPLAY_FONT_TINY, UI_MUTED, UI_PANEL,
                       DISPLAY_DATUM_TL);
 }

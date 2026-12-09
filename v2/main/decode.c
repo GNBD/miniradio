@@ -32,6 +32,8 @@
 typedef enum {
     DECODE_MODE_CW = 0,
     DECODE_MODE_RTTY,
+    DECODE_MODE_FT4,
+    DECODE_MODE_FT8,
     DECODE_MODE_SSTV,
 } decode_mode_t;
 
@@ -490,12 +492,14 @@ bool decode_poll(uint32_t now)
         s_level = 0;
         return false;
     }
-    if (s_mode == DECODE_MODE_CW) {
-        cw_process();
-    } else if (s_mode == DECODE_MODE_RTTY) {
-        rtty_process();
-    } else {
-        sstv_push(s_block);
+    switch (s_mode) {
+    case DECODE_MODE_CW:   cw_process();   break;
+    case DECODE_MODE_RTTY: rtty_process(); break;
+    case DECODE_MODE_SSTV: sstv_push(s_block); break;
+    default:
+        /* FT4/FT8: 디코더 없음 — 신호 레벨만 갱신하고 조용히 둔다 */
+        s_changed = true;
+        break;
     }
     return s_changed;
 }
@@ -510,12 +514,21 @@ void decode_set_gpio(int pin)
 
 void decode_set_mode(int idx)
 {
-    if (idx == 1) {
-        s_mode = DECODE_MODE_RTTY;
-    } else if (idx == 2) {
-        s_mode = DECODE_MODE_SSTV;
-    } else {
-        s_mode = DECODE_MODE_CW;
+    switch (idx) {
+    case 1:  s_mode = DECODE_MODE_RTTY; break;
+    case 2:  s_mode = DECODE_MODE_FT4;  break;
+    case 3:  s_mode = DECODE_MODE_FT8;  break;
+    case 4:  s_mode = DECODE_MODE_SSTV; break;
+    default: s_mode = DECODE_MODE_CW;   break;
+    }
+    s_level = 0;
+    text_clear();
+    cw_reset();
+    rtty_reset();
+    if (s_mode == DECODE_MODE_SSTV) {
+        memset(s_sstv_img, 0, sizeof(s_sstv_img));
+        s_sstv_col = 0;
+        s_sstv_filled = 0;
     }
 }
 
@@ -523,7 +536,9 @@ void decode_cycle_mode(void)
 {
     switch (s_mode) {
     case DECODE_MODE_CW:   s_mode = DECODE_MODE_RTTY; break;
-    case DECODE_MODE_RTTY: s_mode = DECODE_MODE_SSTV; break;
+    case DECODE_MODE_RTTY: s_mode = DECODE_MODE_FT4;  break;
+    case DECODE_MODE_FT4:  s_mode = DECODE_MODE_FT8;  break;
+    case DECODE_MODE_FT8:  s_mode = DECODE_MODE_SSTV; break;
     default:               s_mode = DECODE_MODE_CW;   break;
     }
     if (s_mode == DECODE_MODE_SSTV) {
@@ -568,6 +583,8 @@ const char *decode_mode_str(void)
     switch (s_mode) {
     case DECODE_MODE_CW:   return "CW";
     case DECODE_MODE_RTTY: return "RTTY";
+    case DECODE_MODE_FT4:  return "FT4";
+    case DECODE_MODE_FT8:  return "FT8";
     default:               return "SSTV";
     }
 }
@@ -653,7 +670,10 @@ static bool save_sstv_png(const char *name)
     const int w = SSTV_W;
     const int h = SSTV_H;
     size_t raw_sz = (size_t)h * (size_t)(w + 1);
-    size_t cap = raw_sz + 512 + 2048;
+    /* raw + (stored zlib = 2 + 5/블록 + raw + 4) + (PNG 서명/청크 = 8+25+12+len+12)
+       → raw 3배 + 여유. 예전 값(raw+2560)은 실제 18,439 B 를 담지 못해
+       힙을 약 9.8 KB 넘겨 썼다. */
+    size_t cap = raw_sz * 3 + 4096;
     uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
     if (!buf) {
         buf = (uint8_t *)malloc(cap);
@@ -668,6 +688,7 @@ static bool save_sstv_png(const char *name)
     }
     /* zlib stream (stored) → IDAT */
     uint8_t *z = buf + raw_sz;
+    const size_t zcap = cap - raw_sz;
     size_t zo = 0;
     z[zo++] = 0x78;
     z[zo++] = 0x01;
@@ -678,6 +699,10 @@ static bool save_sstv_png(const char *name)
             blk = 65535;
         }
         bool last = (off + blk >= raw_sz);
+        if (zo + 5 + blk + 4 > zcap) {
+            heap_caps_free(buf);
+            return false;
+        }
         z[zo++] = last ? 1 : 0;
         z[zo++] = (uint8_t)blk;
         z[zo++] = (uint8_t)(blk >> 8);
@@ -696,6 +721,11 @@ static bool save_sstv_png(const char *name)
     /* PNG 한 덩어리로 합치기: 서명 + IHDR + IDAT + IEND */
     uint8_t *png = z + zo;
     uint8_t *p = png;
+    const size_t png_cap = cap - raw_sz - zo;
+    if (png_cap < 8 + 25 + 12 + zo + 12) {
+        heap_caps_free(buf);
+        return false;
+    }
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     memcpy(p, sig, 8);
     p += 8;

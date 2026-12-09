@@ -1253,7 +1253,12 @@ static int l_log(lua_State *L)
     uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
     int n = snprintf(line, sizeof(line), "%u.%03u %s\n",
                      (unsigned)(ms / 1000), (unsigned)(ms % 1000), msg);
-    flashfs_write_file(path, line, (size_t)n, true);
+    /* 로그는 64 KB 를 넘으면 새로 시작한다 (무한 증가 방지) */
+    if (flashfs_size(path) > 64 * 1024) {
+        flashfs_write_file(path, line, (size_t)n, false);
+    } else {
+        flashfs_write_file(path, line, (size_t)n, true);
+    }
     return 0;
 }
 

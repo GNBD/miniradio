@@ -147,6 +147,13 @@ void page_restore(void)
     case HMI_KEYPAD:
         ui_draw_keypad(&s_kp);
         break;
+    case HMI_FILES:
+    case HMI_FILES_CONFIRM:
+        files_open(0);
+        break;
+    case HMI_SPLASH:
+        open_splash_app();
+        break;
     case HMI_CLOCK:
         ui_draw_clock(&s_ui);
         break;
@@ -203,6 +210,12 @@ void app_open_weather(void)
     weather_open();
 }
 
+void app_open_decode_mode(int mode)
+{
+    decode_set_mode(mode);
+    app_open_decode();
+}
+
 void app_open_decode(void)
 {
     s_hold_ring = false;
@@ -212,6 +225,7 @@ void app_open_decode(void)
     /* 주파수 히어로 카드는 그대로 두고 하단만 디코더 오버레이로 덮는다 */
     ui_draw_all(&s_ui);
     s_hmi = HMI_DECODE;
+    ui_decode_force_full();
     ui_decode_refresh();
 }
 
@@ -301,6 +315,13 @@ void ui_refresh_top(void)
         break;
     case HMI_KEYPAD:
         ui_draw_keypad(&s_kp);
+        break;
+    case HMI_FILES:
+    case HMI_FILES_CONFIRM:
+        files_open(0);
+        break;
+    case HMI_SPLASH:
+        open_splash_app();
         break;
     default:
         break;

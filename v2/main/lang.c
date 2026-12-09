@@ -275,6 +275,16 @@ static const char *s_lua_script =
     "  end\n"
     "end\n";
 
+static void lang_hook(lua_State *L, lua_Debug *ar)
+{
+    (void)ar;
+    static int ticks;
+    if (++ticks > 200) {
+        ticks = 0;
+        luaL_error(L, "E_CPU: language pack instruction budget");
+    }
+}
+
 static int l_out(lua_State *L)
 {
     const char *k = luaL_checkstring(L, 1);
@@ -301,7 +311,19 @@ static bool load_lua_pack(const char *code)
         heap_caps_free(src);
         return false;
     }
-    luaL_openlibs(L);
+    /* 언어팩도 같은 제한: 표준 라이브러리 전체를 열지 않는다 */
+    luaL_requiref(L, LUA_GNAME, luaopen_base, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_TABLIBNAME, luaopen_table, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_STRLIBNAME, luaopen_string, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
+    lua_pop(L, 1);
+    /* 명령 예산: 언어팩 하나가 4M 명령을 넘으면 중단한다 */
+    lua_sethook(L, lang_hook, LUA_MASKCOUNT, 20000);
     lua_pushcfunction(L, l_out);
     lua_setglobal(L, "out");
     int rc = luaL_loadbufferx(L, src, len, path, "t");

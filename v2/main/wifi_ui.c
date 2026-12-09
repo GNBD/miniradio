@@ -364,37 +364,40 @@ void wifi_saved_open(void)
 
 void wifi_saved_draw(void)
 {
-    const char *names[8];
-    bool secure[8];
-    int rssi[8];
+    /* 첫 줄은 Back: 목록 어디서든 그 줄에서 누르면 나간다 (홀드도 Back) */
+    const char *names[9];
+    bool secure[9];
     int n = wifi_saved_count();
     if (n > 8) {
         n = 8;
     }
+    names[0] = "Back";
+    secure[0] = false;
     for (int i = 0; i < n; ++i) {
-        names[i] = saved_name(i);
-        secure[i] = saved_secure(i);
-        rssi[i] = 0;
+        names[i + 1] = saved_name(i);
+        secure[i + 1] = saved_secure(i);
     }
     if (n == 0) {
-        names[0] = "NO SAVED NETWORKS";
-        secure[0] = false;
-        rssi[0] = 0;
-        ui_draw_wifi_list("SAVED WI-FI", "press: back", names, secure, NULL, 1,
-                          0, 0);
+        names[1] = "NO SAVED NETWORKS";
+        secure[1] = false;
+        ui_draw_wifi_list("SAVED WI-FI", "press: back   hold: back",
+                          names, secure, NULL, 2, s_saved_cur, 0);
         return;
     }
-    if (s_saved_cur >= n) {
-        s_saved_cur = n - 1;
+    if (s_saved_cur > n) {
+        s_saved_cur = n;
     }
-    ui_draw_wifi_list("SAVED WI-FI", "press: connect   hold: delete",
-                      names, secure, NULL, n, s_saved_cur, 0);
+    ui_draw_wifi_list("SAVED WI-FI", "press: connect   hold: back",
+                      names, secure, NULL, n + 1, s_saved_cur, 0);
 }
 
 void wifi_saved_move(int d)
 {
-    int n = wifi_saved_count();
-    if (n <= 0) {
+    /* 0 = Back, 1..n = 저장된 네트워크 */
+    int n = wifi_saved_count() + 1;
+    if (n <= 1) {
+        s_saved_cur = 0;
+        wifi_saved_draw();
         return;
     }
     s_saved_cur = (s_saved_cur + d + n) % n;
@@ -403,17 +406,10 @@ void wifi_saved_move(int d)
 
 void wifi_saved_press(void)
 {
-    connect_saved(s_saved_cur);
-    wifi_saved_draw();
-}
-
-void wifi_saved_delete(void)
-{
-    if (wifi_saved_remove(s_saved_cur)) {
-        toast("SAVED REMOVED");
+    if (s_saved_cur <= 0) {
+        open_wifi_app();
+        return;
     }
-    if (s_saved_cur >= wifi_saved_count() && s_saved_cur > 0) {
-        --s_saved_cur;
-    }
+    connect_saved(s_saved_cur - 1);
     wifi_saved_draw();
 }

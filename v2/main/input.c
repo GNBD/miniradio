@@ -19,6 +19,7 @@
 #include "freertos/queue.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_check.h"
 #include "esp_task_wdt.h"
 #include "esp_sleep.h"
@@ -198,6 +199,7 @@ void on_encoder(int d)
     if (d == 0) {
         return;
     }
+    toast_keep();
     /* 실행 중인 애드온이 입력을 가져간다 */
     if (addons_capture_input()) {
         addons_input(d > 0 ? ADDON_IN_RIGHT : ADDON_IN_LEFT);
@@ -352,8 +354,16 @@ void on_encoder(int d)
         options_move(d);
         break;
     case HMI_DECODE:
-        decode_cycle_gpio(d);
-        ui_decode_refresh();
+        /* 디코더 화면에서도 엔코더 회전은 주파수 변경 (입력 GPIO 는
+           Decode Settings 에서만 바꾼다) */
+        if (s_seeking || !s_radio_ok || s_ats == ATS_SEEK) {
+            break;
+        }
+        s_pending_steps += accel_counts(d);
+        if ((now - s_last_tune_ms) >= TUNE_COALESCE_MS) {
+            tune_commit(now);
+            ui_draw_radio_freq(&s_ui);
+        }
         break;
     case HMI_DECODE_CFG:
         s_nav_ms = now;
@@ -470,6 +480,7 @@ void on_encoder(int d)
 
 void on_button(bool long_press)
 {
+    toast_keep();
     if (addons_capture_input()) {
         addons_input(long_press ? ADDON_IN_LONG : ADDON_IN_CLICK);
         return;
@@ -629,7 +640,7 @@ void on_button(bool long_press)
     }
     if (s_hmi == HMI_WIFI_SAVED) {
         if (long_press) {
-            wifi_saved_delete();
+            open_wifi_app();
         } else {
             wifi_saved_press();
         }
@@ -660,15 +671,8 @@ void on_button(bool long_press)
     }
     if (s_hmi == HMI_KEYPAD) {
         if (long_press) {
-            if (s_kp_mode == KP_MODE_WEATHER) {
-                weather_open();
-            } else if (s_scan_n > 0) {
-                s_hmi = HMI_WIFISCAN;
-                s_nav_ms = now;
-                scan_list_draw();
-            } else {
-                open_wifi_app();
-            }
+            /* 키패드를 연 화면으로 정확히 돌아간다 */
+            keypad_back();
         } else {
             keypad_act();
         }
@@ -817,46 +821,72 @@ void on_button(bool long_press)
     }
 }
 
-/* 0..360도 (5도 간격) sin/cos 테이블: {sin,-cos} * 1000 */
-static const int16_t HOLD_CIRCLE[73][2] = {
-    {0,-1000}, {87,-996}, {174,-985}, {259,-966}, {342,-940}, {423,-906},
-    {500,-866}, {574,-819}, {643,-766}, {707,-707}, {766,-643}, {819,-574},
-    {866,-500}, {906,-423}, {940,-342}, {966,-259}, {985,-174}, {996,-87},
-    {1000,0}, {996,87}, {985,174}, {966,259}, {940,342}, {906,423},
-    {866,500}, {819,574}, {766,643}, {707,707}, {643,766}, {574,819},
-    {500,866}, {423,906}, {342,940}, {259,966}, {174,985}, {87,996},
-    {0,1000}, {-87,996}, {-174,985}, {-259,966}, {-342,940}, {-423,906},
-    {-500,866}, {-574,819}, {-643,766}, {-707,707}, {-766,643}, {-819,574},
-    {-866,500}, {-906,423}, {-940,342}, {-966,259}, {-985,174}, {-996,87},
-    {-1000,0}, {-996,-87}, {-985,-174}, {-966,-259}, {-940,-342}, {-906,-423},
-    {-866,-500}, {-819,-574}, {-766,-643}, {-707,-707}, {-643,-766}, {-574,-819},
-    {-500,-866}, {-423,-906}, {-342,-940}, {-259,-966}, {-174,-985}, {-87,-996},
-    {0,-1000},
-};
+/* ---- DBFM 식 홀드 링 (Back) -------------------------------------------
+ * 120 ms 를 넘기면 화면 가운데에 링이 나타나고, 450 ms 에 홀드로 확정된다.
+ * 링이 덮는 영역은 그리기 직전에 백업해 두고, 짧은 클릭이면 그대로 되돌려
+ * 화면을 건드리지 않는다. 백업 버퍼는 부팅 때 PSRAM 에 한 번만 잡는다. */
+#define HOLD_RING_X   (UI_W / 2)
+#define HOLD_RING_Y   84
+#define HOLD_RING_R   26          /* 반지름 24 링 + 2px 여유 */
+#define HOLD_SHOW_MS  120
+#define HOLD_FIRE_MS  450
 
-static void draw_hold_indicator(int pct)
+static uint16_t *s_ring_backup;
+static bool      s_ring_saved;
+static bool      s_ring_hold_pending;
+static uint32_t  s_ring_hold_ms;
+
+void hold_ring_init(void)
 {
-    /* 화면을 가리지 않는 작은 도넛: 누른 시간만큼 시계방향으로 채운다 */
-    const int cx = UI_W / 2;
-    const int cy = 86;
-    const int r = 16;
+    if (!s_ring_backup) {
+        s_ring_backup = (uint16_t *)heap_caps_malloc(
+            HOLD_RING_R * 2 * HOLD_RING_R * 2 * sizeof(uint16_t),
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+}
+
+static void hold_ring_save(void)
+{
+    hold_ring_init();
+    if (!s_ring_backup) {
+        s_ring_saved = false;
+        return;
+    }
+    s_ring_saved = (display_read_rect(HOLD_RING_X - HOLD_RING_R,
+                                      HOLD_RING_Y - HOLD_RING_R,
+                                      HOLD_RING_R * 2, HOLD_RING_R * 2,
+                                      s_ring_backup) == ESP_OK);
+}
+
+static void hold_ring_restore(void)
+{
+    if (s_ring_saved) {
+        display_draw_rgb565(HOLD_RING_X - HOLD_RING_R,
+                            HOLD_RING_Y - HOLD_RING_R,
+                            HOLD_RING_R * 2, HOLD_RING_R * 2, s_ring_backup);
+    }
+    s_ring_saved = false;
+}
+
+/* pct 0..100. 배경 원 → 테두리 → 골드 진행 아크 → '<' 셰브론 → BACK 라벨 */
+static void hold_ring_draw(int pct)
+{
     if (pct < 0) { pct = 0; }
     if (pct > 100) { pct = 100; }
+    uint16_t accent = (pct > 50) ? UI_GOLD : UI_MUTED;
 
-    /* 배경 링 */
-    for (int i = 0; i < (int)(sizeof(HOLD_CIRCLE) / sizeof(HOLD_CIRCLE[0])); ++i) {
-        int px = cx + (HOLD_CIRCLE[i][0] * r) / 1000;
-        int py = cy + (HOLD_CIRCLE[i][1] * r) / 1000;
-        display_fill_rect((int16_t)px, (int16_t)py, 2, 2, UI_TRACK);
+    display_fill_circle(HOLD_RING_X, HOLD_RING_Y, 24, UI_PANEL);
+    display_draw_circle(HOLD_RING_X, HOLD_RING_Y, 24, UI_LINE);
+    if (pct > 0) {
+        display_draw_arc(HOLD_RING_X, HOLD_RING_Y, 23, 20,
+                         (uint16_t)(pct * 359 / 100), UI_GOLD);
     }
-    /* 채워지는 호 (시계방향) */
-    int n = (int)(sizeof(HOLD_CIRCLE) / sizeof(HOLD_CIRCLE[0]));
-    int deg = (n * pct) / 100;
-    for (int i = 0; i < deg; ++i) {
-        int px = cx + (HOLD_CIRCLE[i][0] * r) / 1000;
-        int py = cy + (HOLD_CIRCLE[i][1] * r) / 1000;
-        display_fill_rect((int16_t)px, (int16_t)py, 3, 3, UI_ACC);
-    }
+    display_draw_line(HOLD_RING_X + 5, HOLD_RING_Y - 7,
+                      HOLD_RING_X - 2, HOLD_RING_Y, accent);
+    display_draw_line(HOLD_RING_X - 2, HOLD_RING_Y,
+                      HOLD_RING_X + 5, HOLD_RING_Y + 7, accent);
+    display_draw_text(HOLD_RING_X, HOLD_RING_Y + 14, "BACK",
+                      DISPLAY_FONT_TINY, accent, UI_PANEL, DISPLAY_DATUM_MC);
     display_flush();
 }
 
@@ -865,6 +895,19 @@ void button_poll(uint32_t now)
     static bool raw = false, stable = false;
     static bool long_fired = false;
     static uint32_t raw_ms = 0, press_ms = 0;
+
+    /* 홀드 확정 뒤 링을 한 프레임 더 보여 주고 화면 복구 + Back 실행 */
+    if (s_ring_hold_pending && (now - s_ring_hold_ms) >= 40) {
+        s_ring_hold_pending = false;
+        hold_ring_restore();
+        s_hold_ring = false;
+        display_flush();
+        if (s_digit_mode) {
+            s_digit_swallow = false;
+        } else {
+            on_button(true);
+        }
+    }
 
     bool pressed = (gpio_get_level((gpio_num_t)BOARD_ENC_PUSH_GPIO) == 0);
     if (pressed != raw) {
@@ -878,44 +921,46 @@ void button_poll(uint32_t now)
             long_fired = false;
         } else {
             if (!long_fired) {
-                on_button((now - press_ms) >= 800);
+                /* 짧은 클릭: 링이 떴으면 백업해 둔 픽셀만 되돌린다 */
+                if (s_ring_saved) {
+                    hold_ring_restore();
+                    s_hold_ring = false;
+                    display_flush();
+                }
+                on_button(false);
             }
             long_fired = false;
         }
     }
 
-    /* 길게 누르면 볼륨 조정 대신 길게 누름 동작을 바로 시작 */
     if (stable && pressed && !long_fired) {
         uint32_t el = now - press_ms;
-        if (el >= 800) {
+        if (el >= HOLD_FIRE_MS) {
             long_fired = true;
-            if (s_hold_ring) {
-                s_hold_ring = false;
-            }
             if (s_digit_mode) {
                 s_digit_swallow = false;
+            } else if (s_hmi != HMI_TUNE) {
+                if (!s_ring_saved) {
+                    hold_ring_save();
+                }
+                s_hold_ring = true;
+                hold_ring_draw(100);
+                s_ring_hold_pending = true;
+                s_ring_hold_ms = now;
             } else {
                 on_button(true);
             }
-        } else if (el >= 120) {
-            /* 메인 라디오 화면(HMI_TUNE)에서는 HOLD 팝업을 표시하지 않는다.
-               팝업을 그리지 않으므로 s_hold_ring도 세팅하지 않아
-               버튼 뗄 때 화면 복구(ui_draw_all)가 떠 있는 토스트를
-               덮어쓰지 않도록 한다. */
+        } else if (el >= HOLD_SHOW_MS) {
+            /* 메인 라디오 화면(HMI_TUNE)에서는 링을 띄우지 않는다
+               (Back 이 아니라 메뉴 열기라서 화면을 가리지 않는다) */
             if (s_hmi != HMI_TUNE) {
-                if (!s_hold_ring) {
-                    s_hold_ring = true;
+                if (!s_ring_saved) {
+                    hold_ring_save();
                 }
-                int pct = (int)((el - 120) * 100 / 680);
-                if (pct < 0) { pct = 0; }
-                if (pct > 100) { pct = 100; }
-                draw_hold_indicator(pct);
+                s_hold_ring = true;
+                hold_ring_draw((int)((el - HOLD_SHOW_MS) * 100 /
+                                     (HOLD_FIRE_MS - HOLD_SHOW_MS)));
             }
         }
-    }
-    /* 버튼 뗌: 진행 링이 떠 있었으면 화면 복구 (현재 HMI 기준) */
-    if (!pressed && !stable && s_hold_ring && !long_fired) {
-        s_hold_ring = false;
-        page_restore();
     }
 }

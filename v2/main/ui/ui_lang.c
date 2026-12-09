@@ -16,83 +16,27 @@
 #include "hmi.h"
 #include "lang.h"
 #include "ui_lang.h"
+#include "ui_flags.h"
 
 static int s_cur;
 
 static void flag(int x, int y, int w, int h, const char *code)
 {
-    /* 간단한 국기: 색 띠/원만 사용한다 */
-    if (strcmp(code, "KR") == 0) {
+    /* 24x16 픽셀아트: 문자 1개 = 픽셀 1개, 보간 없이 1:1로 찍는다 */
+    if (w != UI_FLAG_W || h != UI_FLAG_H) {
         display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                          0xFFFF);
-        int cx = x + w / 2;
-        int cy = y + h / 2 + 1;
-        display_fill_round_rect((int16_t)(cx - 6), (int16_t)(cy - 6), 12, 12,
-                                6, 0xF800);
-        display_fill_rect((int16_t)(cx - 6), (int16_t)cy, 12, 6, 0x001F);
-        display_fill_round_rect((int16_t)(cx - 6), (int16_t)cy, 12, 6, 3,
-                                0x001F);
-        display_fill_rect((int16_t)(x + 2), (int16_t)(y + 2), 8, 1, 0x0000);
-        display_fill_rect((int16_t)(x + w - 10), (int16_t)(y + h - 3), 8, 1,
-                          0x0000);
-    } else if (strcmp(code, "US") == 0) {
-        for (int i = 0; i < 5; ++i) {
-            display_fill_rect((int16_t)x, (int16_t)(y + i * h / 5),
-                              (uint16_t)w, (uint16_t)(h / 5 + 1),
-                              (i & 1) ? 0xFFFF : 0xF800);
+                          UI_TRACK);
+        return;
+    }
+    const char *const *rows = NULL;
+    for (int i = 0; i < UI_FLAG_COUNT; ++i) {
+        if (strcmp(UI_FLAGS[i].code, code) == 0) {
+            rows = UI_FLAGS[i].rows;
+            break;
         }
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)(w / 2),
-                          (uint16_t)(h / 2), 0x0010);
-    } else if (strcmp(code, "GB") == 0) {
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                          0x001F);
-        display_fill_rect((int16_t)(x + w / 2 - 2), (int16_t)y, 4,
-                          (uint16_t)h, 0xFFFF);
-        display_fill_rect((int16_t)x, (int16_t)(y + h / 2 - 2),
-                          (uint16_t)w, 4, 0xFFFF);
-        display_fill_rect((int16_t)(x + w / 2 - 1), (int16_t)y, 2,
-                          (uint16_t)h, 0xF800);
-        display_fill_rect((int16_t)x, (int16_t)(y + h / 2 - 1),
-                          (uint16_t)w, 2, 0xF800);
-    } else if (strcmp(code, "JP") == 0) {
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                          0xFFFF);
-        display_fill_round_rect((int16_t)(x + w / 2 - 5),
-                                (int16_t)(y + h / 2 - 5), 10, 10, 5, 0xF800);
-    } else if (strcmp(code, "CN") == 0) {
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                          0xF800);
-        display_fill_round_rect((int16_t)(x + 4), (int16_t)(y + 3), 6, 6, 3,
-                                0xFFE0);
-    } else if (strcmp(code, "DE") == 0) {
-        static const uint16_t c[3] = {0x0000, 0xF800, 0xFFE0};
-        for (int i = 0; i < 3; ++i) {
-            display_fill_rect((int16_t)x, (int16_t)(y + i * h / 3),
-                              (uint16_t)w, (uint16_t)(h / 3 + 1), c[i]);
-        }
-    } else if (strcmp(code, "FR") == 0) {
-        static const uint16_t c[3] = {0x0010, 0xFFFF, 0xF800};
-        for (int i = 0; i < 3; ++i) {
-            display_fill_rect((int16_t)(x + i * w / 3), (int16_t)y,
-                              (uint16_t)(w / 3 + 1), (uint16_t)h, c[i]);
-        }
-    } else if (strcmp(code, "IT") == 0) {
-        static const uint16_t c[3] = {0x0400, 0xFFFF, 0xF800};
-        for (int i = 0; i < 3; ++i) {
-            display_fill_rect((int16_t)(x + i * w / 3), (int16_t)y,
-                              (uint16_t)(w / 3 + 1), (uint16_t)h, c[i]);
-        }
-    } else if (strcmp(code, "ES") == 0) {
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
-                          0xF800);
-        display_fill_rect((int16_t)x, (int16_t)(y + h / 3), (uint16_t)w,
-                          (uint16_t)(h / 3 + 1), 0xFFE0);
-    } else if (strcmp(code, "RU") == 0) {
-        display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w,
-                          (uint16_t)(h / 2 + 1), 0xFFFF);
-        display_fill_rect((int16_t)x, (int16_t)(y + h / 2), (uint16_t)w,
-                          (uint16_t)(h / 2 + 1), 0x001F);
-    } else {
+    }
+    if (!rows) {
+        /* 모르는 코드: 회색 대체 아이콘 */
         display_fill_rect((int16_t)x, (int16_t)y, (uint16_t)w, (uint16_t)h,
                           UI_TRACK);
         display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)w,
@@ -101,6 +45,21 @@ static void flag(int x, int y, int w, int h, const char *code)
                           (int16_t)(x + w / 2), (int16_t)(y + h), UI_MUTED);
         display_draw_line((int16_t)x, (int16_t)(y + h / 2),
                           (int16_t)(x + w), (int16_t)(y + h / 2), UI_MUTED);
+        return;
+    }
+    for (int r = 0; r < UI_FLAG_H; ++r) {
+        const char *row = rows[r];
+        int c = 0;
+        while (c < UI_FLAG_W && row[c]) {
+            char ch = row[c];
+            if (ch != '.') {
+                uint16_t col = ((uint8_t)ch < 128) ? UI_FLAG_PAL[(uint8_t)ch]
+                                                   : 0;
+                display_fill_rect((int16_t)(x + c), (int16_t)(y + r), 1, 1,
+                                  col);
+            }
+            ++c;
+        }
     }
 }
 

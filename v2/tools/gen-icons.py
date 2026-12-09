@@ -7,7 +7,15 @@ Each icon is rasterised here once and emitted as 24 strings of 24 characters
 
     python3 tools/gen-icons.py > /tmp/icons.txt
 """
+import importlib.util
 import math
+import os
+
+_spec = importlib.util.spec_from_file_location(
+    'gen_bt_icon', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'gen-bt-icon.py'))
+_bt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_bt)
 
 N = 24
 
@@ -150,12 +158,13 @@ def icon_network():
 
 
 def icon_bt():
+    # The Bluetooth rune is one filled outline; tools/gen-bt-icon.py owns it so
+    # the 24x24 tile and the 9x11 status rune stay the same shape.
     g = blank()
-    line(g, 8, 2, 8, 22)
-    line(g, 8, 2, 17, 18)
-    line(g, 17, 18, 8, 22)
-    line(g, 8, 2, 17, 6)
-    line(g, 17, 6, 8, 10)
+    for y, row in enumerate(_bt.menu()):
+        for x, ch in enumerate(row):
+            if ch == '#':
+                g[y][x] = '#'
     return g
 
 

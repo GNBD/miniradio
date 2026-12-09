@@ -2643,16 +2643,23 @@ static esp_err_t http_files_upload_handler(httpd_req_t *req)
     char buf[1024];
     int left = req->content_len;
     bool ok = true;
+    /* 소켓 타임아웃은 유한하게만 재시도한다: 예전처럼 continue 하면
+       httpd 단일 태스크가 이 요청에 붙잡혀 다른 응답이 멈춘다. */
+    int timeouts = 0;
+    const int max_timeouts = 3;
+    const uint32_t deadline = now_ms() + 60000u;
     while (left > 0) {
         int want = left > (int)sizeof(buf) ? (int)sizeof(buf) : left;
         int got = httpd_req_recv(req, buf, want);
         if (got <= 0) {
-            if (got == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (got == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= max_timeouts &&
+                (int32_t)(now_ms() - deadline) < 0) {
                 continue;
             }
             ok = false;
             break;
         }
+        timeouts = 0;
         if (fwrite(buf, 1, (size_t)got, f) != (size_t)got) {
             ok = false;
             break;

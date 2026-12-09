@@ -240,6 +240,8 @@ void files_back(void)
 /* 이름 입력 키패드 열기 (새 폴더/이름 변경) */
 void files_open_keypad(int kind)
 {
+    extern int s_kp_return;
+    s_kp_return = s_hmi;
     s_pending_kind = kind;
     s_kp_mode = KP_MODE_FILE_NAME;
     memset(&s_kp, 0, sizeof(s_kp));

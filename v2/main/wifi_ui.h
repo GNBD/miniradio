@@ -26,7 +26,6 @@ void wifi_saved_open(void);
 void wifi_saved_draw(void);
 void wifi_saved_move(int d);
 void wifi_saved_press(void);
-void wifi_saved_delete(void);
 
 void start_scan_page(void);
 void build_scan_arrays(void);

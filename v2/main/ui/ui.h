@@ -203,6 +203,7 @@ void ui_draw_spectrum(const ui_state_t *s, const char *band, uint32_t min_hz,
                       bool done);
 void ui_draw_decode(const ui_state_t *s);
 void ui_decode_refresh(void);
+void ui_decode_force_full(void);
 void decode_cfg_open(void);
 void decode_cfg_draw(void);
 void decode_cfg_move(int d);

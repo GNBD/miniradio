@@ -163,9 +163,10 @@ static int l_radio_stop(lua_State *L)
 }
 
 /* gpio.write(pin, level) — 화이트리스트 */
-static const int s_gpio_allow[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
-                                   13, 14, 15, 16, 17, 18, 21, 38, 39, 40,
-                                   41, 42, 45, 46, 47, 48};
+/* 확장용 핀만 허용한다: GPIO 11~14 (ADC 입력, 보드에서 비어 있음).
+   엔코더(1/2/21), 오디오·LCD·라디오 제어선, I2C, 백라이트는 스크립트가
+   만지면 기기가 죽으므로 목록에서 뺀다. board.h 와 반드시 같이 볼 것. */
+static const int s_gpio_allow[] = {11, 12, 13, 14};
 
 static bool gpio_allowed(int pin)
 {
@@ -245,7 +246,18 @@ lua_State *lua_port_new(void)
         ESP_LOGE(TAG, "E_MEM: cannot create Lua state");
         return NULL;
     }
-    luaL_openlibs(L);
+    /* 표준 라이브러리 전체를 열지 않는다: io/os/package/debug 는
+       스크립트에 주지 않는다 (애드온 경로와 같은 목록). */
+    luaL_requiref(L, LUA_GNAME, luaopen_base, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_TABLIBNAME, luaopen_table, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_STRLIBNAME, luaopen_string, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math, 1);
+    lua_pop(L, 1);
+    luaL_requiref(L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
+    lua_pop(L, 1);
     register_api(L);
     int *budget = (int *)lua_getextraspace(L);
     *budget = LUA_MAX_INSTRUCTIONS;

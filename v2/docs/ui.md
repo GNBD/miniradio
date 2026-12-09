@@ -179,3 +179,19 @@ accent colour, labels use the primary text colour.
 Remote control (BLE / web) no longer switches screens: the current screen stays
 and the main screen's status bar, five top chips and bottom strip refresh in
 place.
+
+## Language flags, Decode tiles, hold ring
+
+* Language screen flags are 24x16 pixel-art bitmaps: one character per pixel,
+  mapped to an RGB565 colour and plotted 1:1 with no scaling or smoothing.
+  `tools/gen-flags.py` regenerates `main/ui/ui_flags.h`.
+* The Decode category opens the same 5x2 tile grid as the main menu, with
+  `CW`, `RTTY`, `FT4`, `FT8`, `SSTV` and `Decode Settings`. Its 24x24 dot-art
+  icons come from `tools/gen-dx-icons.py` (`main/ui/ui_dx_icons.h`).
+* Holding the encoder button shows the Back ring: a filled circle, a gold
+  progress arc, a `<` chevron and a `BACK` label, drawn pixel by pixel with
+  whole-number coordinates. The covered 52x52 area is saved before drawing and
+  restored when the press ends short of a hold, so a click leaves the screen
+  untouched. The hold fires at 450 ms.
+* The Bluetooth rune (menu tile and status bar) is rasterised from one polygon
+  by `tools/gen-bt-icon.py`.

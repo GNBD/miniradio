@@ -32,7 +32,7 @@ extern "C" {
 #define MENU_IDLE_MS       5000
 #define LIST_IDLE_MS       300000
 #define OPT_TIMEOUT        20000
-#define TOAST_TIME         2000
+#define TOAST_TIME         800   /* 토스트 자동 사라짐 (ms) */
 #define SAVE_DELAY         800   /* 마지막 입력 후 0.8초 */
 #define SAVE_PERIOD        15000 /* 변경이 이어져도 15초에 1회 */
 #define SEEK_TIMEOUT       600000
@@ -375,6 +375,8 @@ void mark_change(void);
 void toast(const char *text);
 bool toast_active(void);
 void toast_redraw(void);
+void toast_keep(void);
+void toast_restore_bg(void);
 esp_err_t radio_set_volume(void);
 int mode_dsp_slot(radio_mode_t m);
 void dsp_apply(void);
@@ -515,6 +517,8 @@ void wifi_app_action(void);
 void open_keypad(const char *ssid);
 void keypad_move(int d);
 void keypad_act(void);
+void keypad_back(void);
+extern int s_kp_return;
 bool menu_item_is_action(int item);
 void menu_action(int item);
 void menu_action_id(int id);
@@ -524,6 +528,7 @@ void tune_commit(uint32_t now);
 void on_encoder(int d);
 void on_button(bool long_press);
 void button_poll(uint32_t now);
+void hold_ring_init(void);
 void rsq_poll(uint32_t now);
 void rds_poll(uint32_t now);
 void battery_poll(uint32_t now);

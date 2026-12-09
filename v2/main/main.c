@@ -192,11 +192,55 @@ void mark_change(void)
     }
 }
 
+/* 토스트가 덮는 영역: 지우는 순간 그 부분만 되돌린다 */
+#define TOAST_X 60
+#define TOAST_Y 122
+#define TOAST_W 200
+#define TOAST_H 40
+
+static uint16_t *s_toast_bg;
+static bool s_toast_saved;
+
+void toast_save_bg(void)
+{
+    if (s_toast_saved) {
+        return;
+    }
+    if (!s_toast_bg) {
+        s_toast_bg = (uint16_t *)heap_caps_malloc(TOAST_W * TOAST_H * 2,
+                                                  MALLOC_CAP_SPIRAM |
+                                                  MALLOC_CAP_8BIT);
+    }
+    if (!s_toast_bg) {
+        return;
+    }
+    s_toast_saved = (display_read_rect(TOAST_X, TOAST_Y, TOAST_W, TOAST_H,
+                                       s_toast_bg) == ESP_OK);
+}
+
+void toast_restore_bg(void)
+{
+    if (s_toast_saved && s_toast_bg) {
+        display_draw_rgb565(TOAST_X, TOAST_Y, TOAST_W, TOAST_H, s_toast_bg);
+    }
+    s_toast_saved = false;
+}
+
 void toast(const char *text)
 {
+    s_toast_saved = false;             /* 새 배경을 다시 잡는다 */
+    toast_save_bg();
     snprintf(s_toast, sizeof(s_toast), "%s", text);
     s_toast_ms = now_ms();
     ui_draw_hint(&s_ui, s_toast);
+}
+
+/* 입력이 들어오면 타이머만 늘린다 (조작 중에는 계속 보인다) */
+void toast_keep(void)
+{
+    if (s_toast[0]) {
+        s_toast_ms = now_ms();
+    }
 }
 
 bool toast_active(void)
@@ -932,6 +976,7 @@ void app_main(void)
     if (display_init(&lcd_cfg) != ESP_OK) {
         ESP_LOGW(TAG, "display init failed");
     } else {
+        hold_ring_init();
         ui_init();
         if (s_theme == UI_THEME_CUSTOM) {
             ui_runtime_apply_theme();
@@ -1160,7 +1205,13 @@ void app_main(void)
         seek_poll(now);
         ats_poll(now);
         if (s_hmi == HMI_DECODE && decode_poll(now)) {
-            ui_decode_refresh();
+            /* 화면은 12 fps 로만 갱신한다: ADC 블록(22 ms)과 전송이
+               겹쳐 지직거리지 않도록 */
+            static uint32_t s_dx_draw_ms;
+            if ((now - s_dx_draw_ms) >= 80u) {
+                s_dx_draw_ms = now;
+                ui_decode_refresh();
+            }
         }
         {
             static ats_state_t s_prev_ats = ATS_IDLE;
@@ -1344,6 +1395,12 @@ void app_main(void)
         }
         if (s_toast[0] && (int32_t)(now - s_toast_ms) > TOAST_TIME) {
             s_toast[0] = '\0';
+            if (s_toast_saved) {
+                /* 백업해 둔 픽셀만 되돌린다 (전체 재드로우 없음) */
+                toast_restore_bg();
+                display_flush();
+                goto toast_done;
+            }
             if (s_hmi == HMI_TUNE || s_hmi == HMI_SEEK) {
                 ui_draw_hint(&s_ui, NULL);
             } else if (s_hmi == HMI_MENU) {
@@ -1377,6 +1434,7 @@ void app_main(void)
             } else if (s_hmi == HMI_EIBI_DL) {
                 ui_draw_eibi_dl(s_eibi_entries, s_eibi_bytes, (int)(now / 250));
             }
+toast_done:;
         }
         if (s_ui.save_active && (now - s_save_ms) > 1200) {
             s_ui.save_active = false;

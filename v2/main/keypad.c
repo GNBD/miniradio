@@ -57,8 +57,19 @@
 #include "ui_files.h"
 
 
+/* 키패드를 연 화면을 기억한다: Back 은 항상 그 화면으로 돌아간다 */
+int s_kp_return = HMI_TUNE;
+
+void keypad_back(void)
+{
+    s_hmi = (hmi_t)s_kp_return;
+    s_nav_ms = now_ms();
+    page_restore();
+}
+
 void open_keypad(const char *ssid)
 {
+    s_kp_return = s_hmi;
     s_kp_mode = KP_MODE_WIFI;
     snprintf(s_kp_ssid, sizeof(s_kp_ssid), "%s", ssid ? ssid : "");
     memset(&s_kp, 0, sizeof(s_kp));
@@ -70,7 +81,9 @@ void open_keypad(const char *ssid)
 }
 
 void open_weather_keypad(void)
-{    s_kp_mode = KP_MODE_WEATHER;
+{
+    s_kp_return = s_hmi;
+    s_kp_mode = KP_MODE_WEATHER;
     memset(&s_kp, 0, sizeof(s_kp));
     s_kp.title = "LOCATION";
     s_kp.subtitle = "CITY OR PLACE";
@@ -91,6 +104,7 @@ void open_splash_app(void)
 
 void open_splash_keypad(int welcome)
 {
+    s_kp_return = s_hmi;
     s_kp_mode = welcome ? KP_MODE_SPLASH_WEL : KP_MODE_SPLASH_CALL;
     memset(&s_kp, 0, sizeof(s_kp));
     s_kp.title = welcome ? "WELCOME" : "CALLSIGN";
