@@ -21,8 +21,14 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include <assert.h>
 #include "esp_log.h"
 #include "esp_check.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_heap_caps.h"
@@ -243,7 +249,212 @@ static bool      s_use_sprite;
 static int16_t   s_dx0, s_dy0, s_dx1, s_dy1;   /* [x0, x1) [y0, y1) */
 static int16_t   s_w, s_h;
 
+/* --------------------------------------------------------------------------
+ * 소유 태스크 + 지연 그리기 큐
+ *
+ * 화면은 한 태스크만 만진다. 초기화한 태스크(메인 루프)가 소유자이고,
+ * 다른 태스크(BLE 호스트·httpd·콘솔·애드온)가 그리기 API 를 부르면
+ * 픽셀을 건드리지 않고 명령만 큐에 넣는다. 소유 태스크가 메인 루프에서
+ * display_drain_deferred() 로 큐를 비우며 실제로 그린다.
+ * ------------------------------------------------------------------------ */
+
+typedef enum {
+    DOP_NONE = 0,
+    DOP_FILL_SCREEN,
+    DOP_FILL_RECT,
+    DOP_DRAW_RECT,
+    DOP_FILL_ROUND_RECT,
+    DOP_DRAW_ROUND_RECT,
+    DOP_FILL_CIRCLE,
+    DOP_DRAW_CIRCLE,
+    DOP_LINE,
+    DOP_ARC,
+    DOP_TEXT,
+    DOP_TEXT_PCT,
+    DOP_TEXT_SCALED,
+    DOP_INVALIDATE_ALL,
+    DOP_FLUSH,
+    DOP_SET_CLIP,
+    DOP_CLEAR_CLIP,
+} display_op_t;
+
+typedef struct {
+    uint8_t  op;
+    uint8_t  font;
+    uint8_t  datum;
+    uint8_t  reserved;
+    int16_t  x;
+    int16_t  y;
+    uint16_t w;
+    uint16_t h;
+    uint16_t c1;
+    uint16_t c2;
+    uint16_t aux;
+    uint16_t toff;
+    uint16_t tlen;
+} display_cmd_t;
+
+#define DISPLAY_CMD_MAX   192
+#define DISPLAY_TEXT_MAX  3072
+
+static TaskHandle_t       s_owner;
+static SemaphoreHandle_t  s_cmd_mtx;
+static display_cmd_t      s_cmd[DISPLAY_CMD_MAX];
+static int                s_cmd_head, s_cmd_tail;
+static char               s_text[DISPLAY_TEXT_MAX];
+static uint16_t           s_text_len;
+static bool               s_in_drain;
+static uint32_t           s_cmd_dropped;
+
+/* 프레임 계측 (flush 단위) */
+static uint32_t s_flush_count;
+static uint32_t s_flush_pixels;
+static uint64_t s_flush_us;
+static uint16_t *s_shadow;   /* 마지막으로 패널에 보낸 화면 (부분 갱신 판정용) */
+
 static esp_err_t backlight_level(uint8_t percent);
+
+bool display_owner_is_current(void)
+{
+    return s_in_drain || s_owner == NULL ||
+           xTaskGetCurrentTaskHandle() == s_owner;
+}
+
+void display_set_owner_task(void *task)
+{
+    s_owner = task ? (TaskHandle_t)task : xTaskGetCurrentTaskHandle();
+}
+
+void *display_owner_task(void)
+{
+    return (void *)s_owner;
+}
+
+/* 큐가 가득 차면 그리기를 건너뛰고 횟수만 센다. */
+static void defer_op(uint8_t op, int16_t x, int16_t y, uint16_t w, uint16_t h,
+                     uint16_t c1, uint16_t c2, uint8_t font, uint8_t datum,
+                     uint16_t aux, const char *text)
+{
+    if (!s_cmd_mtx) {
+        return;
+    }
+#if defined(CONFIG_COMPILER_OPTIMIZATION_DEBUG)
+    /* 디버그 빌드: 소유 태스크 밖에서 그리기를 시도하면 바로 멈춘다 */
+    assert(false && "display drawn from a non-owner task");
+#endif
+    xSemaphoreTake(s_cmd_mtx, portMAX_DELAY);
+    if (s_cmd_head - s_cmd_tail >= DISPLAY_CMD_MAX) {
+        ++s_cmd_dropped;
+        xSemaphoreGive(s_cmd_mtx);
+        return;
+    }
+    display_cmd_t *d = &s_cmd[s_cmd_head % DISPLAY_CMD_MAX];
+    memset(d, 0, sizeof(*d));
+    d->op = op;
+    d->font = font;
+    d->datum = datum;
+    d->aux = aux;
+    d->x = x;
+    d->y = y;
+    d->w = w;
+    d->h = h;
+    d->c1 = c1;
+    d->c2 = c2;
+    d->aux = aux;
+    if (text && *text) {
+        size_t n = strlen(text);
+        if (n > 511) {
+            n = 511;
+        }
+        if ((size_t)s_text_len + n + 1 <= DISPLAY_TEXT_MAX) {
+            memcpy(&s_text[s_text_len], text, n);
+            s_text[s_text_len + n] = '\0';
+            d->toff = s_text_len;
+            d->tlen = (uint16_t)(n + 1);
+            s_text_len = (uint16_t)(s_text_len + n + 1);
+        }
+    }
+    ++s_cmd_head;
+    xSemaphoreGive(s_cmd_mtx);
+}
+
+int display_drain_deferred(void)
+{
+    int n = 0;
+    if (!s_cmd_mtx || !display_owner_is_current()) {
+        return 0;
+    }
+    while (1) {
+        display_cmd_t c;
+        xSemaphoreTake(s_cmd_mtx, portMAX_DELAY);
+        if (s_cmd_tail >= s_cmd_head) {
+            /* 큐가 비면 문자열 버퍼도 되감는다 */
+            s_text_len = 0;
+            s_cmd_tail = 0;
+            s_cmd_head = 0;
+            xSemaphoreGive(s_cmd_mtx);
+            break;
+        }
+        c = s_cmd[s_cmd_tail % DISPLAY_CMD_MAX];
+        ++s_cmd_tail;
+        xSemaphoreGive(s_cmd_mtx);
+
+        const char *text = c.tlen ? &s_text[c.toff] : NULL;
+        s_in_drain = true;
+        switch (c.op) {
+        case DOP_FILL_SCREEN:      display_fill_screen(c.c1); break;
+        case DOP_FILL_RECT:        display_fill_rect(c.x, c.y, c.w, c.h, c.c1); break;
+        case DOP_DRAW_RECT:        display_draw_rect(c.x, c.y, c.w, c.h, c.c1); break;
+        case DOP_FILL_ROUND_RECT:  display_fill_round_rect(c.x, c.y, c.w, c.h, c.aux, c.c1); break;
+        case DOP_DRAW_ROUND_RECT:  display_draw_round_rect(c.x, c.y, c.w, c.h, c.aux, c.c1); break;
+        case DOP_FILL_CIRCLE:      display_fill_circle(c.x, c.y, c.w, c.c1); break;
+        case DOP_DRAW_CIRCLE:      display_draw_circle(c.x, c.y, c.w, c.c1); break;
+        case DOP_LINE:             display_draw_line(c.x, c.y, (int16_t)c.w, (int16_t)c.h, c.c1); break;
+        case DOP_ARC:              display_draw_arc(c.x, c.y, c.w, c.h, c.aux, c.c1); break;
+        case DOP_TEXT:
+            if (text) display_draw_text(c.x, c.y, text, (display_font_t)c.font,
+                                        c.c1, c.c2, (display_datum_t)c.datum);
+            break;
+        case DOP_TEXT_PCT:
+            if (text) display_draw_text_pct(c.x, c.y, text,
+                                            (display_font_t)c.font, c.c1, c.c2,
+                                            (display_datum_t)c.datum, c.aux);
+            break;
+        case DOP_TEXT_SCALED:
+            if (text) display_draw_text_scaled(c.x, c.y, text,
+                                               (display_font_t)c.font, c.c1, c.c2,
+                                               (display_datum_t)c.datum, c.aux);
+            break;
+        case DOP_INVALIDATE_ALL:   display_invalidate_all(); break;
+        case DOP_SET_CLIP:         display_set_clip(c.x, c.y, c.w, c.h); break;
+        case DOP_CLEAR_CLIP:       display_clear_clip(); break;
+        case DOP_FLUSH:            display_flush(); break;
+        default: break;
+        }
+        s_in_drain = false;
+        ++n;
+    }
+    return n;
+}
+
+uint32_t display_cmd_dropped(void)
+{
+    return s_cmd_dropped;
+}
+
+void display_stats(uint32_t *flushes, uint32_t *pixels, uint64_t *us)
+{
+    if (flushes) *flushes = s_flush_count;
+    if (pixels)  *pixels  = s_flush_pixels;
+    if (us)      *us      = s_flush_us;
+}
+
+void display_stats_reset(void)
+{
+    s_flush_count = 0;
+    s_flush_pixels = 0;
+    s_flush_us = 0;
+}
 
 static esp_err_t backlight_init(int pin, uint8_t percent)
 {
@@ -311,6 +522,9 @@ void display_mark_dirty(int16_t x, int16_t y, uint16_t w, uint16_t h)
     if (w == 0 || h == 0) {
         return;
     }
+    if (!display_owner_is_current()) {
+        return;
+    }
     int32_t x0 = x, y0 = y;
     int32_t x1 = (int32_t)x + w, y1 = (int32_t)y + h;
     if (x0 < 0) x0 = 0;
@@ -328,6 +542,10 @@ void display_mark_dirty(int16_t x, int16_t y, uint16_t w, uint16_t h)
 
 void display_invalidate_all(void)
 {
+    if (!display_owner_is_current()) {
+        defer_op(DOP_INVALIDATE_ALL, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL);
+        return;
+    }
     display_mark_dirty(0, 0, (uint16_t)s_w, (uint16_t)s_h);
 }
 
@@ -347,6 +565,11 @@ esp_err_t display_flush(void)
     if (!s_inited) {
         return ESP_ERR_INVALID_STATE;
     }
+    if (!display_owner_is_current()) {
+        /* 다른 태스크는 직접 전송하지 않고 소유 태스크에 요청만 남긴다 */
+        defer_op(DOP_FLUSH, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     if (s_dx1 <= s_dx0 || s_dy1 <= s_dy0) {
         return ESP_OK;
     }
@@ -356,16 +579,71 @@ esp_err_t display_flush(void)
     }
     int32_t x = s_dx0, y = s_dy0;
     int32_t w = s_dx1 - s_dx0, h = s_dy1 - s_dy0;
+    int64_t t0 = esp_timer_get_time();
     /* 스프라이트 버퍼에서 dirty 영역만 pushImage */
     const uint16_t *buf = (const uint16_t *)s_sprite->getBuffer();
     if (buf) {
         int32_t stride = s_sprite->width();
+        int32_t sx = x, sy = y, sw = w, sh = h;
+
+        /* 부분 갱신: dirty 영역 중 실제로 픽셀이 바뀐 행/열만 보낸다.
+           정지 화면의 재그리기나 애드온/디코더의 작은 변화가
+           전체 화면 전송이 되는 것을 막는다. */
+        if (s_shadow) {
+            int32_t top = h, bot = -1, left = w, right = -1;
+            for (int32_t row = 0; row < h; ++row) {
+                const uint16_t *src = buf + (int32_t)(y + row) * stride + x;
+                const uint16_t *dst = s_shadow + (int32_t)(y + row) * stride + x;
+                if (memcmp(src, dst, (size_t)w * 2) == 0) {
+                    continue;
+                }
+                if (row < top) {
+                    top = row;
+                }
+                bot = row;
+                int32_t c0 = 0;
+                while (c0 < w && src[c0] == dst[c0]) {
+                    ++c0;
+                }
+                int32_t c1 = w - 1;
+                while (c1 > c0 && src[c1] == dst[c1]) {
+                    --c1;
+                }
+                if (c0 < left) {
+                    left = c0;
+                }
+                if (c1 > right) {
+                    right = c1;
+                }
+            }
+            if (bot < top) {
+                /* 바뀐 픽셀 없음: 전송할 것이 없다 */
+                dirty_reset();
+                return ESP_OK;
+            }
+            sx = x + left;
+            sy = y + top;
+            sw = right - left + 1;
+            sh = bot - top + 1;
+        }
+
         s_tft.startWrite();
-        s_tft.setAddrWindow(x, y, w, h);
-        for (int32_t row = 0; row < h; ++row) {
-            s_tft.writePixels(&buf[(y + row) * stride + x], w);
+        s_tft.setAddrWindow(sx, sy, sw, sh);
+        for (int32_t row = 0; row < sh; ++row) {
+            s_tft.writePixels(&buf[(sy + row) * stride + sx], sw);
         }
         s_tft.endWrite();
+
+        if (s_shadow) {
+            for (int32_t row = 0; row < h; ++row) {
+                memcpy(s_shadow + (int32_t)(y + row) * stride + x,
+                       buf + (int32_t)(y + row) * stride + x,
+                       (size_t)w * 2);
+            }
+        }
+        s_flush_us += (uint64_t)(esp_timer_get_time() - t0);
+        s_flush_pixels += (uint32_t)(sw * sh);
+        ++s_flush_count;
     }
     dirty_reset();
     return ESP_OK;
@@ -383,6 +661,12 @@ esp_err_t display_init(const display_config_t *cfg)
     s_w = (int16_t)cfg->width;
     s_h = (int16_t)cfg->height;
     dirty_reset();
+    if (!s_cmd_mtx) {
+        s_cmd_mtx = xSemaphoreCreateMutex();
+    }
+    if (s_owner == NULL) {
+        s_owner = xTaskGetCurrentTaskHandle();
+    }
 
     s_tft.configure(cfg);
     if (!s_tft.init()) {
@@ -415,6 +699,14 @@ esp_err_t display_init(const display_config_t *cfg)
             s_sprite->fillScreen(0);
             ESP_LOGI(TAG, "sprite %ux%u (%u KB, %s)", cfg->width, cfg->height,
                      (unsigned)(need / 1024), cfg->use_psram ? "PSRAM" : "internal");
+            if (!s_shadow) {
+                s_shadow = (uint16_t *)heap_caps_malloc(need,
+                                                        MALLOC_CAP_SPIRAM |
+                                                        MALLOC_CAP_8BIT);
+                if (s_shadow) {
+                    memset(s_shadow, 0, need);
+                }
+            }
         } else {
             ESP_LOGW(TAG, "sprite alloc failed — direct render");
             delete s_sprite;
@@ -456,6 +748,10 @@ void display_capture_free(void *data)
 esp_err_t display_fill_screen(uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_FILL_SCREEN, 0, 0, 0, 0, color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->fillRect(0, 0, s_w, s_h, color);
     display_invalidate_all();
     return ESP_OK;
@@ -465,6 +761,10 @@ esp_err_t display_fill_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
                             uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_FILL_RECT, x, y, w, h, color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->fillRect(x, y, w, h, color);
     display_mark_dirty(x, y, w, h);
     return ESP_OK;
@@ -475,6 +775,10 @@ esp_err_t display_draw_qr(const char *text, int16_t x, int16_t y,
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
     ESP_RETURN_ON_FALSE(text && scale > 0, ESP_ERR_INVALID_ARG, TAG, "bad qr");
+    if (!display_owner_is_current()) {
+        ESP_LOGW(TAG, "qr draw ignored (not the display task)");
+        return ESP_ERR_INVALID_STATE;
+    }
 
     static uint8_t modules[256];
     QRCode qr;
@@ -500,6 +804,11 @@ esp_err_t display_draw_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
                             uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_LINE, x0, y0, (uint16_t)(int16_t)x1, (uint16_t)(int16_t)y1,
+                 color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->drawLine(x0, y0, x1, y1, color);
     int16_t x = x0 < x1 ? x0 : x1;
     int16_t y = y0 < y1 ? y0 : y1;
@@ -512,12 +821,20 @@ esp_err_t display_draw_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
 esp_err_t display_set_clip(int16_t x, int16_t y, uint16_t w, uint16_t h)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_SET_CLIP, x, y, w, h, 0, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->setClipRect(x, y, w, h);
     return ESP_OK;
 }
 
 void display_clear_clip(void)
 {
+    if (!display_owner_is_current()) {
+        defer_op(DOP_CLEAR_CLIP, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL);
+        return;
+    }
     if (s_inited) {
         canvas()->clearClipRect();
     }
@@ -528,6 +845,10 @@ esp_err_t display_draw_rgb565(int16_t x, int16_t y, uint16_t w, uint16_t h,
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
     ESP_RETURN_ON_FALSE(data && w && h, ESP_ERR_INVALID_ARG, TAG, "bad blit");
+    if (!display_owner_is_current()) {
+        ESP_LOGW(TAG, "blit ignored (not the display task)");
+        return ESP_ERR_INVALID_STATE;
+    }
     canvas()->pushImage(x, y, w, h, data);
     display_mark_dirty(x, y, w, h);
     return ESP_OK;
@@ -537,6 +858,10 @@ esp_err_t display_draw_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
                             uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_DRAW_RECT, x, y, w, h, color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->drawRect(x, y, w, h, color);
     display_mark_dirty(x, y, w, h);
     return ESP_OK;
@@ -546,6 +871,10 @@ esp_err_t display_fill_round_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
                                   uint16_t r, uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_FILL_ROUND_RECT, x, y, w, h, color, 0, 0, 0, r, NULL);
+        return ESP_OK;
+    }
     canvas()->fillRoundRect(x, y, w, h, r, color);
     display_mark_dirty(x, y, w, h);
     return ESP_OK;
@@ -555,6 +884,10 @@ esp_err_t display_draw_round_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
                                   uint16_t r, uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_DRAW_ROUND_RECT, x, y, w, h, color, 0, 0, 0, r, NULL);
+        return ESP_OK;
+    }
     canvas()->drawRoundRect(x, y, w, h, r, color);
     display_mark_dirty(x, y, w, h);
     return ESP_OK;
@@ -563,6 +896,10 @@ esp_err_t display_draw_round_rect(int16_t x, int16_t y, uint16_t w, uint16_t h,
 esp_err_t display_fill_circle(int16_t cx, int16_t cy, uint16_t r, uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_FILL_CIRCLE, cx, cy, r, 0, color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->fillCircle(cx, cy, r, color);
     display_mark_dirty((int16_t)(cx - r), (int16_t)(cy - r),
                        (uint16_t)(r * 2 + 1), (uint16_t)(r * 2 + 1));
@@ -572,6 +909,10 @@ esp_err_t display_fill_circle(int16_t cx, int16_t cy, uint16_t r, uint16_t color
 esp_err_t display_draw_circle(int16_t cx, int16_t cy, uint16_t r, uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_DRAW_CIRCLE, cx, cy, r, 0, color, 0, 0, 0, 0, NULL);
+        return ESP_OK;
+    }
     canvas()->drawCircle(cx, cy, r, color);
     display_mark_dirty((int16_t)(cx - r), (int16_t)(cy - r),
                        (uint16_t)(r * 2 + 1), (uint16_t)(r * 2 + 1));
@@ -646,6 +987,10 @@ esp_err_t display_draw_arc(int16_t cx, int16_t cy, uint16_t r_out, uint16_t r_in
                            uint16_t end_deg, uint16_t color)
 {
     ESP_RETURN_ON_FALSE(s_inited, ESP_ERR_INVALID_STATE, TAG, "not init");
+    if (!display_owner_is_current()) {
+        defer_op(DOP_ARC, cx, cy, r_out, r_in, color, 0, 0, 0, end_deg, NULL);
+        return ESP_OK;
+    }
     if (r_out < r_in) {
         uint16_t t = r_out; r_out = r_in; r_in = t;
     }
@@ -823,6 +1168,10 @@ uint16_t display_draw_text(int16_t x, int16_t y, const char *text,
     if (!s_inited) {
         return 0;
     }
+    if (!display_owner_is_current()) {
+        defer_op(DOP_TEXT, x, y, 0, 0, fg, bg, (uint8_t)font, (uint8_t)datum, 0, text);
+        return 0;
+    }
     if (text_has_wide(text)) {
         uint16_t w = draw_mixed(x, y, text, font, fg, bg, datum);
         /* 같은 근사 영역을 dirty 로 표시 */
@@ -870,18 +1219,69 @@ uint16_t display_draw_text(int16_t x, int16_t y, const char *text,
 
 uint16_t display_text_width(const char *text, display_font_t font)
 {
-    if (!text || !*text) {
-        return 0;
+    return display_text_width_scaled(text, font, 1);
+}
+
+/* ---- 텍스트 폭 캐시 -------------------------------------------------------
+ * 같은 문자열·폰트를 매 프레임 다시 측정하지 않는다. 폰트는 바뀌지 않으므로
+ * (문자열, 폰트, 배율) 키로 폭만 기억한다. 짧은 문자열만 캐시한다.
+ */
+#define WCACHE_SLOTS 32
+#define WCACHE_TEXT  24
+
+typedef struct {
+    uint16_t key;      /* font | scale << 8 | pct flag */
+    uint16_t len;
+    uint16_t width;
+    char     text[WCACHE_TEXT];
+} width_cache_t;
+
+static width_cache_t s_wcache[WCACHE_SLOTS];
+static uint32_t s_wcache_hit, s_wcache_miss;
+
+static uint16_t wcache_hash(const char *s)
+{
+    uint32_t h = 5381;
+    while (*s) {
+        h = h * 33u + (uint8_t)*s++;
     }
-    if (!s_inited) {
-        return 0;
+    return (uint16_t)(h ^ (h >> 16));
+}
+
+static bool wcache_get(uint16_t key, const char *text, uint16_t *w)
+{
+    size_t n = strlen(text);
+    if (n == 0 || n >= WCACHE_TEXT) {
+        return false;
     }
-    lgfx::LovyanGFX *c = canvas();
-    c->setFont(font_of(font));
-    if (text_has_wide(text)) {
-        return mixed_width(c, text);
+    width_cache_t *e = &s_wcache[wcache_hash(text) % WCACHE_SLOTS];
+    if (e->key == key && e->len == n && memcmp(e->text, text, n) == 0) {
+        *w = e->width;
+        ++s_wcache_hit;
+        return true;
     }
-    return (uint16_t)c->textWidth(text);
+    return false;
+}
+
+static void wcache_put(uint16_t key, const char *text, uint16_t w)
+{
+    size_t n = strlen(text);
+    if (n == 0 || n >= WCACHE_TEXT) {
+        return;
+    }
+    width_cache_t *e = &s_wcache[wcache_hash(text) % WCACHE_SLOTS];
+    e->key = key;
+    e->len = (uint16_t)n;
+    e->width = w;
+    memcpy(e->text, text, n);
+    e->text[n] = '\0';
+    ++s_wcache_miss;
+}
+
+void display_text_width_stats(uint32_t *hits, uint32_t *misses)
+{
+    if (hits) *hits = s_wcache_hit;
+    if (misses) *misses = s_wcache_miss;
 }
 
 uint16_t display_draw_text_scaled(int16_t x, int16_t y, const char *text,
@@ -893,6 +1293,11 @@ uint16_t display_draw_text_scaled(int16_t x, int16_t y, const char *text,
     }
     if (scale < 1) {
         scale = 1;
+    }
+    if (!display_owner_is_current()) {
+        defer_op(DOP_TEXT_SCALED, x, y, 0, 0, fg, bg, (uint8_t)font,
+                 (uint8_t)datum, scale, text);
+        return 0;
     }
     lgfx::LovyanGFX *c = canvas();
     const lgfx::IFont *f = font_of(font);
@@ -923,17 +1328,31 @@ uint16_t display_draw_text_scaled(int16_t x, int16_t y, const char *text,
 
 uint16_t display_text_width_scaled(const char *text, display_font_t font,
                                    uint8_t scale)
-{    if (!text || !*text || !s_inited) {
+{
+    if (!text || !*text || !s_inited) {
         return 0;
     }
     if (scale < 1) {
         scale = 1;
     }
+    uint16_t key = (uint16_t)((uint16_t)font | ((uint16_t)scale << 8));
+    uint16_t w;
+    if (wcache_get(key, text, &w)) {
+        return w;
+    }
     lgfx::LovyanGFX *c = canvas();
     c->setFont(font_of(font));
-    c->setTextSize(scale);
-    uint16_t w = (uint16_t)c->textWidth(text);
-    c->setTextSize(1);
+    if (text_has_wide(text)) {
+        w = mixed_width(c, text);
+        if (scale > 1) {
+            w = (uint16_t)(w * scale);
+        }
+    } else {
+        c->setTextSize(scale);
+        w = (uint16_t)c->textWidth(text);
+        c->setTextSize(1);
+    }
+    wcache_put(key, text, w);
     return w;
 }
 
@@ -942,6 +1361,11 @@ uint16_t display_draw_text_pct(int16_t x, int16_t y, const char *text,
                                display_datum_t datum, uint16_t pct)
 {
     if (!text || !*text || !s_inited) {
+        return 0;
+    }
+    if (!display_owner_is_current()) {
+        defer_op(DOP_TEXT_PCT, x, y, 0, 0, fg, bg, (uint8_t)font,
+                 (uint8_t)datum, pct, text);
         return 0;
     }
     uint8_t scale = pct_scale(pct);
@@ -977,11 +1401,25 @@ uint16_t display_text_width_pct(const char *text, display_font_t font,
     if (!text || !*text || !s_inited) {
         return 0;
     }
+    uint8_t scale = pct_scale(pct);
+    uint16_t key = (uint16_t)((uint16_t)font | ((uint16_t)scale << 8) | 0x8000u);
+    uint16_t w;
+    if (wcache_get(key, text, &w)) {
+        return w;
+    }
     lgfx::LovyanGFX *c = canvas();
     c->setFont(font_of(font));
-    c->setTextSize(pct_scale(pct));
-    uint16_t w = (uint16_t)c->textWidth(text);
-    c->setTextSize(1);
+    if (text_has_wide(text)) {
+        w = mixed_width(c, text);
+        if (scale > 1) {
+            w = (uint16_t)(w * scale);
+        }
+    } else {
+        c->setTextSize(scale);
+        w = (uint16_t)c->textWidth(text);
+        c->setTextSize(1);
+    }
+    wcache_put(key, text, w);
     return w;
 }
 

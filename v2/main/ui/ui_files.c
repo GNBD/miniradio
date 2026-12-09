@@ -352,27 +352,39 @@ void files_press(void)
 
 #define VIEW_ROWS 7
 #define VIEW_COLS 44
+#define VIEW_MAX_LINES 128
 static char s_view_buf[4096];
 static char s_view_name[48];
 static int  s_view_lines;
 static int  s_view_page;
+static uint16_t s_line_off[VIEW_MAX_LINES];
+static uint8_t  s_line_len[VIEW_MAX_LINES];
 
 static void view_layout(void)
 {
     s_view_lines = 0;
     int n = (int)strlen(s_view_buf);
-    /* 44자 단위로 잘라 줄 목록을 만든다 (줄바꿈은 공백으로) */
-    for (int i = 0; i < n; i += VIEW_COLS) {
+    int i = 0;
+    /* 44자 단위로 나누되 UTF-8 문자 중간에서 자르지 않는다 */
+    while (i < n && s_view_lines < VIEW_MAX_LINES) {
         int len = n - i;
         if (len > VIEW_COLS) {
             len = VIEW_COLS;
+            /* 다음 바이트가 연속 바이트면 마지막 문자를 이전 줄로 넘긴다 */
+            while (len > 1 &&
+                   (((unsigned char)s_view_buf[i + len]) & 0xC0) == 0x80) {
+                --len;
+            }
         }
         for (int k = 0; k < len; ++k) {
             if (s_view_buf[i + k] == '\n' || s_view_buf[i + k] == '\r') {
                 s_view_buf[i + k] = ' ';
             }
         }
+        s_line_off[s_view_lines] = (uint16_t)i;
+        s_line_len[s_view_lines] = (uint8_t)len;
         ++s_view_lines;
+        i += len;
     }
 }
 
@@ -391,8 +403,16 @@ void files_view_draw(void)
         }
         int y = 24 + i * 20;
         char buf[VIEW_COLS + 1];
-        memcpy(buf, s_view_buf + ln * VIEW_COLS, VIEW_COLS);
-        buf[VIEW_COLS] = '\0';
+        int len = s_line_len[ln];
+        int room = (int)strlen(s_view_buf) - (int)s_line_off[ln];
+        if (len > room) {
+            len = room;             /* 마지막 청크: 남은 바이트까지만 */
+        }
+        if (len < 0) {
+            len = 0;
+        }
+        memcpy(buf, s_view_buf + s_line_off[ln], (size_t)len);
+        buf[len] = '\0';
         char *nl = strchr(buf, '\0');
         (void)nl;
         display_draw_text(8, (int16_t)y, buf, DISPLAY_FONT_TINY, UI_FG, UI_BG,

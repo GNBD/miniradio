@@ -38,6 +38,7 @@
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_littlefs.h"
+#include "esp_heap_caps.h"
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"
 
@@ -71,6 +72,7 @@
 #include "flashfs.h"
 #include "ble.h"
 #include "net_bridge.h"
+#include "ui_queue.h"
 
 const char *TAG = "main";
 bool     s_tune_save_pending;
@@ -228,6 +230,14 @@ void toast_restore_bg(void)
 
 void toast(const char *text)
 {
+    if (!text) {
+        return;
+    }
+    if (!display_owner_is_current()) {
+        /* 다른 태스크(웹·BLE·애드온)는 메인 루프에 표시만 요청한다 */
+        ui_req_push(UI_REQ_TOAST, 0, text);
+        return;
+    }
     s_toast_saved = false;             /* 새 배경을 다시 잡는다 */
     toast_save_bg();
     snprintf(s_toast, sizeof(s_toast), "%s", text);
@@ -858,6 +868,37 @@ static void ble_time_poll(uint32_t now)
     }
 }
 
+/* ------------------------------------------------------------ 진단 로그 */
+
+/* 1분에 한 번: 힙/PSRAM/스택 여유와 프레임 계측치를 남긴다.
+   실기에서 장시간 돌린 뒤 추세를 보기 위한 것이고 화면에는 아무 영향이 없다. */
+static void health_log(uint32_t now)
+{
+    static uint32_t s_last;
+    if (s_last && (uint32_t)(now - s_last) < 60000u) {
+        return;
+    }
+    s_last = now;
+    uint32_t flushes = 0, pixels = 0;
+    uint64_t us = 0;
+    display_stats(&flushes, &pixels, &us);
+    bool wdt = false;
+#ifdef CONFIG_ESP_TASK_WDT_EN
+    wdt = true;
+#endif
+    ESP_LOGI(TAG, "health: int=%u int_min=%u int_blk=%u psram=%u psram_min=%u "
+                  "stack=%u wdt=%d flush=%u px=%u us=%u drop=%u/%u",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)uxTaskGetStackHighWaterMark(NULL),
+             wdt ? 1 : 0,
+             (unsigned)flushes, (unsigned)pixels, (unsigned)us,
+             (unsigned)ui_req_dropped(), (unsigned)display_cmd_dropped());
+}
+
 void app_main(void)
 {
     ESP_ERROR_CHECK(board_power_init());
@@ -976,6 +1017,8 @@ void app_main(void)
     if (display_init(&lcd_cfg) != ESP_OK) {
         ESP_LOGW(TAG, "display init failed");
     } else {
+        display_set_owner_task(NULL);   /* 메인 태스크가 화면을 소유한다 */
+        ui_req_init();
         hold_ring_init();
         ui_init();
         if (s_theme == UI_THEME_CUSTOM) {
@@ -1020,7 +1063,7 @@ void app_main(void)
     si4732_config_t radio_cfg = SI4732_CONFIG_DEFAULT();
     radio_cfg.i2c_hz = BOARD_I2C_FREQ_HZ;
     radio_cfg.reset_gpio = BOARD_SI4732_RESET_GPIO;
-    radio_cfg.timeout_ms = 1000;
+    radio_cfg.timeout_ms = 60;   /* CTS 대기: 60 ms x 2 재시도 */
     if (si4732_init(&s_radio, s_i2c_bus, &radio_cfg) == ESP_OK) {
         audio_init(&s_radio);
         audio_set_volume(settings.volume);
@@ -1101,8 +1144,12 @@ void app_main(void)
     ble_init();
     mr_console_start();
 
-#ifdef CONFIG_ESP_TASK_WDT
-    esp_task_wdt_add(NULL);
+#ifdef CONFIG_ESP_TASK_WDT_EN
+    /* 태스크 워치독: 메인 루프가 돌지 않으면 리셋된다 */
+    esp_err_t wdt_err = esp_task_wdt_add(NULL);
+    if (wdt_err != ESP_OK) {
+        ESP_LOGW(TAG, "task wdt add: %s", esp_err_to_name(wdt_err));
+    }
 #endif
 
     s_last_tune_ms = now_ms();
@@ -1110,9 +1157,13 @@ void app_main(void)
     while (1) {
         /* 메뉴 우선 렌더: 라디오 UI가 다시 그려지면 오버레이를 위에 재draw */
         uint32_t now = now_ms();
-#ifdef CONFIG_ESP_TASK_WDT
+#ifdef CONFIG_ESP_TASK_WDT_EN
         esp_task_wdt_reset();
 #endif
+        /* 다른 태스크가 남긴 그리기/화면 요청을 여기서 처리한다 */
+        display_drain_deferred();
+        ui_req_drain();
+        health_log(now);
         on_encoder(encoder_get_delta());
         button_poll(now);
         anim_tick(now);
@@ -1340,7 +1391,10 @@ void app_main(void)
         clock_update();
         if (s_clock_set) {
             int64_t utc = clock_utc_now();
-            if (utc / 60 != s_clock_saved_utc / 60) {
+            /* 시계는 10분에 한 번만 저장한다 (매분 NVS 쓰기 방지).
+               시간이 뒤로 돌았거나 처음 설정된 경우엔 바로 저장. */
+            if (utc < s_clock_saved_utc ||
+                utc - s_clock_saved_utc >= 600) {
                 storage_save_clock(utc);
                 s_clock_saved_utc = utc;
             }

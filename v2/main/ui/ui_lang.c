@@ -63,7 +63,7 @@ static void flag(int x, int y, int w, int h, const char *code)
     }
 }
 
-static void lang_draw(void)
+static void lang_draw_grid(int cur, int step, int total)
 {
     display_fill_screen(UI_BG);
     char pg[16];
@@ -82,11 +82,11 @@ static void lang_draw(void)
         int row = i / 5;
         int x = gx + col * (tw + gapx);
         int y = gy + row * (th + gapy);
-        bool cur = (i == s_cur);
-        uint16_t fill = cur ? UI_HSEL : UI_PANEL;
+        bool sel = (i == cur);
+        uint16_t fill = sel ? UI_HSEL : UI_PANEL;
         display_fill_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
                                 (uint16_t)th, 14, fill);
-        if (cur) {
+        if (sel) {
             display_draw_round_rect((int16_t)x, (int16_t)y, (uint16_t)tw,
                                     (uint16_t)th, 14, UI_ACC);
         }
@@ -98,11 +98,11 @@ static void lang_draw(void)
             char code[6];
             snprintf(code, sizeof(code), "%s", lang_code_at(i));
             display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 26),
-                              name, DISPLAY_FONT_TINY, cur ? UI_FG : UI_MUTED,
+                              name, DISPLAY_FONT_TINY, sel ? UI_FG : UI_MUTED,
                               fill, DISPLAY_DATUM_TC);
             display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + th - 14),
                               code, DISPLAY_FONT_TINY,
-                              cur ? UI_ACC_HI : UI_LINE, fill,
+                              sel ? UI_ACC_HI : UI_LINE, fill,
                               DISPLAY_DATUM_TC);
         } else {
             display_draw_text((int16_t)(x + tw / 2), (int16_t)(y + 18), "+",
@@ -114,20 +114,50 @@ static void lang_draw(void)
         }
     }
 
-    display_draw_text(UI_W / 2, UI_H - 9,
-                      tr("turn: select   press: ok   hold: back"),
-                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+    if (total > 0) {
+        char b[24];
+        snprintf(b, sizeof(b), "%d/%d", step, total);
+        display_draw_text(UI_W - 6, UI_H - 9, b, DISPLAY_FONT_TINY, UI_ACC_HI,
+                          UI_BG, DISPLAY_DATUM_TR);
+        display_draw_text(6, UI_H - 9, tr("turn: select   press: ok"),
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TL);
+    } else {
+        display_draw_text(UI_W / 2, UI_H - 9,
+                          tr("turn: select   press: ok   hold: back"),
+                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+    }
+}
+
+static void lang_draw(void)
+{
+    lang_draw_grid(s_cur, 0, 0);
+}
+
+/* 셋업 마법사에서 쓰는 그리기/인덱스 */
+void lang_step_draw(int cur, int step, int total)
+{
+    if (cur < 0) {
+        cur = 0;
+    }
+    if (cur > 9) {
+        cur = 9;
+    }
+    lang_draw_grid(cur, step, total);
+}
+
+int lang_index_of_current(void)
+{
+    for (int i = 0; i < lang_count(); ++i) {
+        if (strcmp(lang_code_at(i), lang_code()) == 0) {
+            return i;
+        }
+    }
+    return 0;
 }
 
 void lang_open(void)
 {
-    int cur = 0;
-    for (int i = 0; i < lang_count(); ++i) {
-        if (strcmp(lang_code_at(i), lang_code()) == 0) {
-            cur = i;
-        }
-    }
-    s_cur = cur;
+    s_cur = lang_index_of_current();
     s_hmi = HMI_LANG;
     s_nav_ms = now_ms();
     lang_draw();
@@ -148,11 +178,17 @@ void lang_move(int d)
 void lang_press(void)
 {
     if (s_cur < lang_count()) {
+        /* 고르면 바로 적용하고 이전 화면(설정)으로 돌아간다.
+           토스트가 언어명을 0.8초 보여 주고 스스로 사라진다. */
         const char *code = lang_code_at(s_cur);
+        char name[24];
+        snprintf(name, sizeof(name), "%s", lang_name_at(s_cur));
         lang_set(code);
-        toast(lang_name_at(s_cur));
+        page_menu();
+        toast(name);
     } else {
         lang_rescan();
+        s_cur = lang_index_of_current();
         lang_draw();
     }
 }

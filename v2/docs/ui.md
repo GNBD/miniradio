@@ -144,12 +144,14 @@ grid and every return path goes back into it.
 |---|---|
 | Files (tile) | `/flash` manager: list folders/files, `..`, run a `.lua`, new folder and rename through the 4x10 keypad, delete with a confirm sheet |
 | Add-ons (tile) | Lua add-on list (`APP` / `ON-OFF` for background services) plus the `Unknown sources` and `Root` toggles |
-| System ▸ Language | 5x2 flag picker: built-in English/Korean and any `/flash/lang/*.lua` pack |
+| System ▸ Language | 5x2 flag picker: built-in English/Korean and any `/flash/lang/*.lua` pack; picking one applies it, returns to the menu and shows the language name in a toast |
 
 Theme list is `Light`, `Dark`, `White`, `Black`, `Green`, `Blue`, `Amber`,
 `Coral` (stored values 1..5 keep their old meaning, the colour themes use
-7..9; anything else falls back to Light). The first-boot setup wizard includes
-the theme step.
+7..9; anything else falls back to Light). The first-boot setup wizard runs
+seven steps (1/7 welcome, 2/7 language flag grid, 3/7 time zone, 4/7 Wi-Fi,
+5/7 frequency unit, 6/7 theme, 7/7 battery display) and the settings grid has
+two tiles pages, the second one Clock, Weather, Files and Add-ons.
 
 AFC state sits in the bottom-right corner of the frequency card: green dot
 when the chip reports AFC locked, red while AFC is still pulling, and a small

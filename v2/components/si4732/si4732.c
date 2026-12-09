@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Copyright (c) miniradio Contributors
  *
- * SI4732 ?�?��? ?�라?�버 구현: I²C ?�레?? 명령/?�답, ?�닝, ?�로?�티.
+ * SI4732 드라이버 구현: I²C 레지스터 명령/응답, 튜닝, 프로퍼티.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -19,8 +19,8 @@
 static const char *TAG = "si4732";
 
 #define CTS_POLL_INTERVAL_MS   1
-#define TUNE_SETTLE_MS         20   /* ?�닝 ???�디???��?�?*/
-#define POWERUP_SETTLE_MS      500   /* ?�리?�탈 ?�정??*/
+#define TUNE_SETTLE_MS         20   /* 튜닝 후 안정화 대기 */
+#define POWERUP_SETTLE_MS      500   /* 파워업 안정화 */
 
 /* ---------------------------------------------------------------- init */
 
@@ -33,7 +33,7 @@ esp_err_t si4732_init(si4732_t *dev, i2c_master_bus_handle_t bus, const si4732_c
     dev->func = SI4732_FUNC_FM;
     dev->ssb = SI4732_SSB_OFF;
 
-    /* ?��? RESET ?�스 (PU2CLR reset()�??�일 ?�?�밍) */
+    /* 소프트 RESET 펄스 (PU2CLR reset() 과 같은 타이밍) */
     if (cfg->reset_gpio >= 0) {
         gpio_config_t io = {
             .pin_bit_mask = 1ULL << cfg->reset_gpio,
@@ -49,7 +49,7 @@ esp_err_t si4732_init(si4732_t *dev, i2c_master_bus_handle_t bus, const si4732_c
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
-    /* SEN 배선???�라 주소가 ?�르므�?probe�??��? */
+    /* SEN 배선에 따라 주소가 다르므로 두 주소를 probe 해 본다 */
     uint8_t addr = cfg->i2c_addr;
     if (!addr) {
         if (i2c_master_probe(bus, SI4732_I2C_ADDR_DEFAULT, 50) == ESP_OK) {
@@ -57,7 +57,7 @@ esp_err_t si4732_init(si4732_t *dev, i2c_master_bus_handle_t bus, const si4732_c
         } else if (i2c_master_probe(bus, SI4732_I2C_ADDR_ALT, 50) == ESP_OK) {
             addr = SI4732_I2C_ADDR_ALT;
         } else {
-            ESP_LOGE(TAG, "SI4732 not detected (0x11/0x63 no ACK ??RADIO_EN/RST/SDA/SCL ?�인)");
+            ESP_LOGE(TAG, "SI4732 not detected (0x11/0x63 no ACK - RADIO_EN/RST/SDA/SCL 확인)");
             return ESP_ERR_NOT_FOUND;
         }
     }
@@ -108,22 +108,32 @@ esp_err_t si4732_bus_reset(si4732_t *dev)
     return ESP_OK;
 }
 
-/* ------------------------------------------------------- ?�?��? ?�틸 */
+/* ------------------------------------------------------- 내부 유틸 */
 
 static esp_err_t si4732_wait_cts_checked(si4732_t *dev, bool check_err)
 {
     uint8_t status = 0;
-    for (uint32_t t = 0; t < dev->timeout_ms; t++) {
-        ESP_RETURN_ON_ERROR(i2c_master_receive(dev->i2c, &status, 1, dev->timeout_ms),
-                            TAG, "i2c status read failed");
-        if (status & SI4732_STATUS_CTS) {
-            if (check_err && (status & SI4732_STATUS_ERR)) {
-                ESP_LOGE(TAG, "command failed (status=0x%02X)", status);
-                return ESP_ERR_INVALID_RESPONSE;
+    /* CTS 폴링은 짧게 끊고 두 번까지 다시 본다: 무응답 칩 하나 때문에
+       UI 태스크가 1초씩 멈추지 않도록 (60 ms x 2). */
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        for (uint32_t t = 0; t < dev->timeout_ms; t++) {
+            esp_err_t rx = i2c_master_receive(dev->i2c, &status, 1, dev->timeout_ms);
+            if (rx != ESP_OK) {
+                if (rx == ESP_ERR_TIMEOUT) {
+                    break;          /* 이번 시도는 포기하고 재시도 */
+                }
+                ESP_LOGE(TAG, "i2c status read failed: %s", esp_err_to_name(rx));
+                return rx;
             }
-            return ESP_OK;
+            if (status & SI4732_STATUS_CTS) {
+                if (check_err && (status & SI4732_STATUS_ERR)) {
+                    ESP_LOGE(TAG, "command failed (status=0x%02X)", status);
+                    return ESP_ERR_INVALID_RESPONSE;
+                }
+                return ESP_OK;
+            }
+            vTaskDelay(pdMS_TO_TICKS(CTS_POLL_INTERVAL_MS));
         }
-        vTaskDelay(pdMS_TO_TICKS(CTS_POLL_INTERVAL_MS));
     }
     return ESP_ERR_TIMEOUT;
 }
@@ -199,7 +209,7 @@ esp_err_t si4732_command_read(si4732_t *dev, uint8_t cmd,
     return si4732_read_response(dev, payload, payload_len);
 }
 
-/* ------------------------------------------------------------- 부??*/
+/* ------------------------------------------------------------- 부팅 */
 
 esp_err_t si4732_power_up(si4732_t *dev, si4732_func_t func)
 {
@@ -246,12 +256,12 @@ esp_err_t si4732_get_rev(si4732_t *dev, si4732_rev_t *out)
     return ESP_OK;
 }
 
-/* --------------------------------------------------------- ?�로?�티 */
+/* --------------------------------------------------------- 프로퍼티 */
 
 esp_err_t si4732_set_property(si4732_t *dev, uint16_t prop, uint16_t value)
 {
     uint8_t args[5] = {
-        0x00,                    /* ARG1: ??�� 0 */
+        0x00,                    /* ARG1: 항상 0 */
         (uint8_t)(prop >> 8),
         (uint8_t)(prop & 0xFF),
         (uint8_t)(value >> 8),
@@ -275,7 +285,7 @@ esp_err_t si4732_get_property(si4732_t *dev, uint16_t prop, uint16_t *value)
     return ESP_OK;
 }
 
-/* --------------------------------------------------- ?�터?�트 / AGC */
+/* --------------------------------------------------- 인터럽트 / AGC */
 
 esp_err_t si4732_get_int_status(si4732_t *dev, si4732_int_status_t *out)
 {
@@ -324,11 +334,11 @@ esp_err_t si4732_am_agc_status(si4732_t *dev, si4732_agc_status_t *out)
     return si4732_agc_status(dev, SI4732_CMD_AM_AGC_STATUS, out);
 }
 
-/* ------------------------------------------------------------- ?�닝 */
+/* ------------------------------------------------------------- 튜닝 */
 
 esp_err_t si4732_fm_tune(si4732_t *dev, uint32_t freq_hz)
 {
-    uint32_t units = (freq_hz + 5000) / 10000;  /* 10 kHz ?�위 반올�?*/
+    uint32_t units = (freq_hz + 5000) / 10000;  /* 10 kHz 단위 반올림 */
     ESP_RETURN_ON_FALSE(units >= 6400 && units <= 10800, ESP_ERR_INVALID_ARG,
                         TAG, "FM out of range: %lu Hz", (unsigned long)freq_hz);
     uint8_t args[4] = {
@@ -349,7 +359,7 @@ esp_err_t si4732_fm_tune(si4732_t *dev, uint32_t freq_hz)
 
 esp_err_t si4732_am_tune(si4732_t *dev, uint32_t freq_hz, si4732_sideband_t sb)
 {
-    uint32_t units = (freq_hz + 500) / 1000;   /* 1 kHz ?�위 반올�?*/
+    uint32_t units = (freq_hz + 500) / 1000;   /* 1 kHz 단위 반올림 */
     ESP_RETURN_ON_FALSE(units >= 149 && units <= 30000, ESP_ERR_INVALID_ARG,
                         TAG, "AM/SSB out of range: %lu Hz", (unsigned long)freq_hz);
     ESP_RETURN_ON_FALSE(sb <= SI4732_SSB_USB, ESP_ERR_INVALID_ARG,
@@ -509,7 +519,7 @@ esp_err_t si4732_seek_start(si4732_t *dev, bool up,
     return si4732_command(dev, SI4732_CMD_AM_SEEK_START, args, sizeof(args));
 }
 
-/* TUNE_STATUS: FM=0x22, AM=0x42. ?�답 8바이??STATUS ?�함) */
+/* TUNE_STATUS: FM=0x22, AM=0x42. 응답 8바이트 (STATUS 포함) */
 esp_err_t si4732_tune_status(si4732_t *dev, bool intack, bool cancel,
                              uint32_t *freq_hz, bool *stc, bool *valid,
                              bool *bltf)
@@ -679,7 +689,7 @@ esp_err_t si4732_set_stereo(si4732_t *dev, bool force_mono)
 
 static void parse_rsq(const uint8_t *raw, size_t len, si4732_rsq_t *out)
 {
-    /* raw[0]=RESP1 ?�터?�트, raw[1]=RESP2, raw[2]=RESP3,
+    /* raw[0]=RESP1 인터럽트, raw[1]=RESP2, raw[2]=RESP3,
        raw[3]=RSSI, raw[4]=SNR, raw[5]=MULT, raw[6]=FREQOFF */
     out->valid       = (raw[1] & 0x01) != 0;
     out->afc_rail    = (raw[1] & 0x02) != 0;
@@ -770,7 +780,7 @@ esp_err_t si4732_rds_status(si4732_t *dev, si4732_rds_t *out)
     return ESP_OK;
 }
 
-/* ------------------------------------------------------------- ?�디??*/
+/* ------------------------------------------------------------- 오디오 */
 
 esp_err_t si4732_set_volume(si4732_t *dev, uint8_t volume)
 {

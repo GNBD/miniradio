@@ -26,13 +26,16 @@
 #include "lang.h"
 #include "lua_mr.h"
 #include "addons.h"
+#include "ui_queue.h"
 
 static const char *TAG = "addons";
 
 #define ADDON_DIR   "addons"
 #define TRUST_FILE  "addons/.trust"
 #define ENABLE_FILE "addons/.enabled"
-#define STACK_BYTES (24 * 1024)
+/* Lua 힙은 PSRAM 을 쓰므로 C 스택은 12 KB 로 충분하다.
+   24 KB 로 두면 내부 DRAM 이 조각나 E_MEM: task 가 났다. */
+#define STACK_BYTES (12 * 1024)
 
 static void addons_bg_sync(void);
 
@@ -541,6 +544,11 @@ const char *addons_last_error(void)
 void addons_toast(const char *msg)
 {
     if (!msg || !*msg) {
+        return;
+    }
+    if (!display_owner_is_current()) {
+        /* 애드온 태스크는 직접 그리지 않고 메인 루프에 요청만 남긴다 */
+        ui_req_push(UI_REQ_TOAST, 0, msg);
         return;
     }
     int tw = display_text_width(msg, DISPLAY_FONT_TINY);

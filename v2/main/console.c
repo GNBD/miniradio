@@ -32,6 +32,7 @@
 #include "ui_addons.h"
 #include "ui_lang.h"
 #include "addons.h"
+#include "ui_queue.h"
 
 static const char *TAG = "console";
 
@@ -165,21 +166,27 @@ static void exec_line(char *line)
     } else if (strcmp(line, "mrput") == 0 || strcmp(line, "put") == 0) {
         cmd_put(arg);
     } else if (strcmp(line, "mrscreen") == 0) {
-        /* 개발용: 화면을 직접 연다 (시리얼 콘솔) */
+        /* 개발용: 화면을 직접 연다 (시리얼 콘솔)
+           콘솔 태스크는 화면 소유자가 아니므로 메인 루프에 요청만 넣는다. */
+        uint8_t scr = 0xFF;
         if (!arg) {
             out("usage: mrscreen files|addons|lang|radio|menu\r\n");
         } else if (strcmp(arg, "files") == 0) {
-            files_open(0);
+            scr = UI_SCREEN_FILES;
         } else if (strcmp(arg, "addons") == 0) {
-            addons_open();
+            scr = UI_SCREEN_ADDONS;
         } else if (strcmp(arg, "lang") == 0) {
-            lang_open();
+            scr = UI_SCREEN_LANG;
         } else if (strcmp(arg, "radio") == 0) {
-            page_radio();
+            scr = UI_SCREEN_RADIO;
         } else if (strcmp(arg, "menu") == 0) {
-            page_menu();
+            scr = UI_SCREEN_MENU;
         } else {
             out("unknown screen\r\n");
+        }
+        if (scr != 0xFF) {
+            out(ui_req_push(UI_REQ_OPEN_SCREEN, scr, NULL) ? "ok\r\n"
+                                                           : "busy\r\n");
         }
     } else if (line[0]) {
         out("mrput / mrls / mrdel / mrscreen / mrhelp\r\n");

@@ -465,9 +465,14 @@ void wifi_saved_add(const char *ssid, const char *pass)
         }
         found = s_saved_n++;
     }
+    /* 같은 SSID/비밀번호면 다시 쓰지 않는다 (재접속마다 플래시 쓰기 방지) */
+    bool changed = (strcmp(s_saved[found].ssid, ssid) != 0 ||
+                    strcmp(s_saved[found].pass, pass ? pass : "") != 0);
     snprintf(s_saved[found].ssid, sizeof(s_saved[0].ssid), "%s", ssid);
     snprintf(s_saved[found].pass, sizeof(s_saved[0].pass), "%s", pass ? pass : "");
-    saved_store();
+    if (changed) {
+        saved_store();
+    }
 }
 
 bool wifi_saved_remove(int idx)

@@ -110,6 +110,7 @@ const char *ui_mode_str(radio_mode_t m);
 const char *ui_bw_label(const ui_state_t *s);
 uint16_t fit_text(char *out, size_t outsz, const char *text,
                   display_font_t font, int maxw);
+size_t utf8_len_before(const char *s, size_t n);
 void panel(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border);
 void pill(int x, int y, const char *text, int maxw, uint16_t fg, uint16_t bg);
 void bar(int x, int y, int w, int h, int value, int max_value, uint16_t color);

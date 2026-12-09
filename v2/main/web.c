@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_check.h"
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
@@ -29,8 +30,27 @@
 #include "display.h"
 #include "flashfs.h"
 
-/* HTTP handlers run sequentially in one task, so share a single page buffer. */
-static char page[40960];
+/* HTTP handlers run sequentially in one task, so share a single page buffer.
+   40 KB 를 내부 DRAM 에 두면 Wi-Fi/BLE 까지 켰을 때 애드온 태스크 스택이
+   들어갈 자리가 모자라므로 PSRAM 에서 한 번만 잡는다. */
+#define WEB_PAGE_MAX 40960
+static char *s_page;
+
+static char *web_page(void)
+{
+    if (!s_page) {
+        s_page = (char *)heap_caps_malloc(WEB_PAGE_MAX,
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_page) {
+            s_page = (char *)heap_caps_malloc(WEB_PAGE_MAX, MALLOC_CAP_8BIT);
+        }
+        if (s_page) {
+            s_page[0] = '\0';
+        }
+    }
+    return s_page;
+}
+#define page (web_page())
 static const char *TAG = "web";
 
 void json_escape(char *dst, size_t n, const char *src)
@@ -567,7 +587,7 @@ esp_err_t http_root_handler(httpd_req_t *req)
             return ESP_OK;
         }
     }
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -632,7 +652,7 @@ esp_err_t http_docs_handler(httpd_req_t *req)
             return ESP_OK;
         }
     }
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -762,7 +782,7 @@ esp_err_t http_radio_handler(httpd_req_t *req)
     char nav[2048];
     web_nav(nav, sizeof(nav), 0);
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -771,8 +791,8 @@ esp_err_t http_radio_handler(httpd_req_t *req)
         WEB_STYLE, WEB_ROOT_MAIN, nav, WEB_WIFI_MODAL, WEB_ROOT_JS);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "text/html");
@@ -1029,7 +1049,7 @@ esp_err_t http_setup_handler(httpd_req_t *req)
     if (utc_h < -12) utc_h = -12;
     if (utc_h > 14) utc_h = 14;
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><title>Setup - MINI-radio</title>"
@@ -1074,8 +1094,8 @@ esp_err_t http_setup_handler(httpd_req_t *req)
         wifi_esc, SETUP_JS);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
     httpd_resp_set_type(req, "text/html");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -1168,7 +1188,7 @@ esp_err_t http_licenses_handler(httpd_req_t *req)
     }
     char nav[2048];
     web_nav(nav, sizeof(nav), -1);
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><title>Licenses - MINI-radio</title>"
@@ -1199,8 +1219,8 @@ esp_err_t http_licenses_handler(httpd_req_t *req)
         WEB_STYLE, nav);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
     httpd_resp_set_type(req, "text/html");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -1341,7 +1361,7 @@ esp_err_t http_status_handler(httpd_req_t *req)
     }
     bands[bo] = '\0';
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "{\"freq\":\"%s\",\"freq_hz\":%lu,\"band\":\"%s\",\"band_idx\":%d,"
         "\"bands\":[%s],\"mode\":\"%s\",\"stereo\":%s,"
         "\"step\":%d,\"steps\":[%s],\"bw\":%d,\"bws\":[%s],"
@@ -1386,8 +1406,8 @@ esp_err_t http_status_handler(httpd_req_t *req)
         station);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "application/json");
@@ -1430,7 +1450,7 @@ esp_err_t http_wifi_api_handler(httpd_req_t *req)
     char ssid_esc[80];
     json_escape(ssid_esc, sizeof(ssid_esc), s_wifi_ssid);
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "{\"state\":\"%s\",\"ip\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,"
         "\"scanning\":%s,\"networks\":[%s]}",
         wifi_state_str(), wifi_ip_str(), ssid_esc,
@@ -1438,8 +1458,8 @@ esp_err_t http_wifi_api_handler(httpd_req_t *req)
         s_scan_running ? "true" : "false", nets);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "application/json");
@@ -1497,11 +1517,11 @@ esp_err_t http_adc_handler(httpd_req_t *req)
         }
     }
 
-    size_t o = (size_t)snprintf(page, sizeof(page),
+    size_t o = (size_t)snprintf(page, WEB_PAGE_MAX,
                                 "{\"gpio\":%d,\"fs\":8000,\"n\":%d,\"data\":[",
                                 gpio, n);
-    if (o >= sizeof(page)) {
-        o = sizeof(page) - 1;
+    if (o >= WEB_PAGE_MAX) {
+        o = WEB_PAGE_MAX - 1;
     }
 
     if (!err) {
@@ -1512,9 +1532,9 @@ esp_err_t http_adc_handler(httpd_req_t *req)
                 err = "read";
                 break;
             }
-            int w = snprintf(page + o, sizeof(page) - o, "%s%d",
+            int w = snprintf(page + o, WEB_PAGE_MAX - o, "%s%d",
                              i ? "," : "", raw);
-            if (w < 0 || (size_t)w >= sizeof(page) - o) {
+            if (w < 0 || (size_t)w >= WEB_PAGE_MAX - o) {
                 break;
             }
             o += (size_t)w;
@@ -1532,15 +1552,15 @@ esp_err_t http_adc_handler(httpd_req_t *req)
         adc_oneshot_del_unit(h);
     }
 
-    if (o < sizeof(page)) {
-        int w = snprintf(page + o, sizeof(page) - o, "],\"got\":%d%s%s%s}",
+    if (o < WEB_PAGE_MAX) {
+        int w = snprintf(page + o, WEB_PAGE_MAX - o, "],\"got\":%d%s%s%s}",
                          got, err ? ",\"err\":\"" : "",
                          err ? err : "", err ? "\"" : "");
-        if (w > 0 && (size_t)w < sizeof(page) - o) {
+        if (w > 0 && (size_t)w < WEB_PAGE_MAX - o) {
             o += (size_t)w;
         }
     }
-    page[o < sizeof(page) ? o : sizeof(page) - 1] = '\0';
+    page[o < WEB_PAGE_MAX ? o : WEB_PAGE_MAX - 1] = '\0';
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -1961,7 +1981,7 @@ esp_err_t http_info_handler(httpd_req_t *req)
     char nav[2048];
     web_nav(nav, sizeof(nav), 4);
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -1993,8 +2013,8 @@ esp_err_t http_info_handler(httpd_req_t *req)
         (unsigned long)esp_get_minimum_free_heap_size(), nav);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "text/html");
@@ -2157,7 +2177,7 @@ esp_err_t http_presets_handler(httpd_req_t *req)
                  "<div class='err'>Invalid band or frequency.</div>");
     }
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -2172,26 +2192,26 @@ esp_err_t http_presets_handler(httpd_req_t *req)
         WEB_STYLE, s_presets.count, STORAGE_PRESET_SLOTS, err_html);
     if (n < 0) {
         n = 0;
-    } else if (n > (int)sizeof(page) - 1) {
-        n = (int)sizeof(page) - 1;
+    } else if (n > (int)WEB_PAGE_MAX - 1) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
-    for (size_t i = 0; i < band_count && n < (int)sizeof(page) - 1; ++i) {
+    for (size_t i = 0; i < band_count && n < (int)WEB_PAGE_MAX - 1; ++i) {
         char be[48];
         html_escape(be, sizeof(be), band_table[i].name);
-        int w = snprintf(page + n, sizeof(page) - (size_t)n,
+        int w = snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
                          "<option value='%u'>%s</option>", (unsigned)i, be);
         if (w < 0) {
             break;
         }
         n += w;
     }
-    if (n > (int)sizeof(page) - 1) {
-        n = (int)sizeof(page) - 1;
+    if (n > (int)WEB_PAGE_MAX - 1) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     {
-        int w = snprintf(page + n, sizeof(page) - (size_t)n,
+        int w = snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
             "</select>"
             "<select name='mode'><option>FM</option><option>AM</option>"
             "<option>LSB</option><option>USB</option></select>"
@@ -2206,17 +2226,17 @@ esp_err_t http_presets_handler(httpd_req_t *req)
         }
         if (n < 0) {
             n = 0;
-        } else if (n > (int)sizeof(page) - 1) {
-            n = (int)sizeof(page) - 1;
+        } else if (n > (int)WEB_PAGE_MAX - 1) {
+            n = (int)WEB_PAGE_MAX - 1;
         }
     }
 
     if (s_presets.count == 0) {
-        n += snprintf(page + n, sizeof(page) - (size_t)n,
+        n += snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
                       "<div class='empty'>No presets saved yet.</div>");
     }
 
-    for (int i = 0; i < s_presets.count && n > 0 && n < (int)sizeof(page);
+    for (int i = 0; i < s_presets.count && n > 0 && n < (int)WEB_PAGE_MAX;
          ++i) {
         const preset_entry_t *p = &s_presets.slot[i];
         const char *bn = (p->band < band_count) ? band_table[p->band].name : "?";
@@ -2234,7 +2254,7 @@ esp_err_t http_presets_handler(httpd_req_t *req)
             snprintf(small, sizeof(small), "%s &middot; %s",
                      bn_esc, mode_str((radio_mode_t)p->mode));
         }
-        int w = snprintf(page + n, sizeof(page) - (size_t)n,
+        int w = snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
                          "<div class='item'><a class='pick' href='/api/cmd?"
                          "preset=%d&back=/presets'><span class='num'>P%02d</span>"
                          "<span class='txt'><b>%s</b><small>%s</small>"
@@ -2248,7 +2268,7 @@ esp_err_t http_presets_handler(httpd_req_t *req)
         n += w;
         if (i == edit) {
             /* 이름 편집 중인 행에만 입력 폼을 붙인다 (페이지 크기 절약) */
-            w = snprintf(page + n, sizeof(page) - (size_t)n,
+            w = snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
                          "<form class='nmf' method='post' action='/presets'>"
                          "<input type='hidden' name='i' value='%d'>"
                          "<input name='n' maxlength='15' value='%s'"
@@ -2264,18 +2284,18 @@ esp_err_t http_presets_handler(httpd_req_t *req)
     if (n < 0) {
         n = 0;
     }
-    if (n > (int)sizeof(page) - 1) {
-        n = (int)sizeof(page) - 1;
+    if (n > (int)WEB_PAGE_MAX - 1) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
-    int w = snprintf(page + n, sizeof(page) - (size_t)n,
+    int w = snprintf(page + n, WEB_PAGE_MAX - (size_t)n,
         "</section><div class='btns'>"
         "<a class='btn primary' style='width:100%%'"
         " href='/api/cmd?save=1&back=/presets'>Save current station</a>"
         "</div></main>%s</body></html>", nav);
     if (w > 0) {
         n += w;
-        if (n > (int)sizeof(page) - 1) {
-            n = (int)sizeof(page) - 1;
+        if (n > (int)WEB_PAGE_MAX - 1) {
+            n = (int)WEB_PAGE_MAX - 1;
         }
     }
 
@@ -2372,7 +2392,7 @@ esp_err_t http_wifi_handler(httpd_req_t *req)
     char nav[2048];
     web_nav(nav, sizeof(nav), 2);
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>%s" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -2412,8 +2432,8 @@ esp_err_t http_wifi_handler(httpd_req_t *req)
         ssid_esc, scan_html, nav);
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "text/html");
@@ -2432,7 +2452,7 @@ esp_err_t http_settings_handler(httpd_req_t *req)
     html_escape(uesc, sizeof(uesc), s_web_user);
     const char *wa_checked = s_web_auth_on ? "checked" : "";
 
-    int n = snprintf(page, sizeof(page),
+    int n = snprintf(page, WEB_PAGE_MAX,
         "<!doctype html><html><head><meta charset='utf-8'>" WEB_THEME_HEAD
         "<meta name='viewport' content='width=device-width,initial-scale=1,"
         "viewport-fit=cover'><meta name='theme-color' content='#eef1f7'>"
@@ -2529,8 +2549,8 @@ esp_err_t http_settings_handler(httpd_req_t *req)
         "setInterval(()=>{if(followOn)syncNow();},60000);");
     if (n < 0) {
         n = 0;
-    } else if (n >= (int)sizeof(page)) {
-        n = (int)sizeof(page) - 1;
+    } else if (n >= (int)WEB_PAGE_MAX) {
+        n = (int)WEB_PAGE_MAX - 1;
     }
 
     httpd_resp_set_type(req, "text/html");
@@ -2569,6 +2589,14 @@ static const char *ctype_of(const char *name)
     return "application/octet-stream";
 }
 
+/* 웹 파일 관리자에서 감출 파일: wifi.txt 는 SSID/비밀번호가 평문이다. */
+static bool web_file_hidden(const char *path)
+{
+    const char *base = path ? strrchr(path, '/') : NULL;
+    base = base ? base + 1 : path;
+    return base && strcmp(base, "wifi.txt") == 0;
+}
+
 /* ?path= 값을 /flash 기준 상대 경로로 */
 static bool files_query_path(httpd_req_t *req, char *out, size_t n)
 {
@@ -2605,16 +2633,21 @@ static esp_err_t http_files_api_handler(httpd_req_t *req)
     }
     int n = flashfs_list(rel, list, FLASHFS_MAX_ENTRIES);
     size_t o = 0;
-    o += (size_t)snprintf(page + o, sizeof(page) - o,
+    bool listed = false;
+    o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
                           "{\"ok\":true,\"path\":\"%s\",\"files\":[", full);
-    for (int i = 0; i < n && o < sizeof(page) - 200; ++i) {
-        o += (size_t)snprintf(page + o, sizeof(page) - o,
+    for (int i = 0; i < n && o < WEB_PAGE_MAX - 200; ++i) {
+        if (web_file_hidden(list[i].name)) {
+            continue;
+        }
+        o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
                               "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%u}",
-                              i ? "," : "", list[i].name,
+                              listed ? "," : "", list[i].name,
                               list[i].dir ? "true" : "false",
                               (unsigned)list[i].size);
+        listed = true;
     }
-    o += (size_t)snprintf(page + o, sizeof(page) - o, "]}");
+    o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o, "]}");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, page, o);
@@ -2686,6 +2719,11 @@ static esp_err_t http_files_download_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "400 Bad Request");
         return httpd_resp_sendstr(req, "path");
     }
+    if (web_file_hidden(full)) {
+        /* 평문 SSID/비밀번호가 담긴 wifi.txt 는 목록에도 내려받기에도 내보내지 않는다 */
+        httpd_resp_send_404(req);
+        return ESP_OK;
+    }
     FILE *f = fopen(full, "rb");
     if (!f) {
         httpd_resp_set_status(req, "404 Not Found");
@@ -2734,6 +2772,9 @@ static esp_err_t http_files_delete_handler(httpd_req_t *req)
 /* /flash/web/ 정적 파일: 업로드한 UI 로 기본 페이지를 대체한다. */
 static esp_err_t http_flashweb_handler(httpd_req_t *req)
 {
+    if (!web_authorized(req)) {
+        return web_require_auth(req);
+    }
     char rel[160];
     snprintf(rel, sizeof(rel), "web%s", req->uri + 4);
     char full[176];

@@ -89,7 +89,7 @@ int encoder_get_delta(void)
     }
     pcnt_unit_clear_count(s_unit);
 
-    /* 4X ?�� �� -> ?�텐??��1) ?�규??(?�머지???�음 read?� ?�월) */
+    /* 4X 디코딩 카운트 -> 디텐트(±1) 정규화 (남은 카운트는 다음 read 로 이월) */
     /* direction change: drop residual to avoid a lost detent */
     if (count != 0 &&
         ((s_remain > 0 && count < 0) || (s_remain < 0 && count > 0))) {

@@ -15,9 +15,14 @@ new card based UI.
   auto connect and a `SAVED` list; Open-Meteo weather app (current, hourly,
   three-day, animated icon, offline cache); web `/api/files` upload/download/
   delete and `/flash/web/index.html` override.
-* Settings: Back / Go to Radio on every category, round toggle switches,
-  mode-specific rows hidden, eight themes and a theme step in the setup wizard,
-  live About status page, ATS up to 99 stations, FM Hi-Cut.
+* Settings: Back / Go to Radio on every category, two pages of tiles (the
+  second page holds Clock, Weather, Files and Add-ons), round toggle switches,
+  mode-specific rows hidden, eight themes, live About status page, ATS up to
+  99 stations, FM Hi-Cut.
+* First-boot wizard: welcome, language (5x2 flag grid), time zone, Wi-Fi,
+  frequency unit, theme, battery display (1/7 … 7/7). Picking a flag applies
+  the language at once and moves on; the Language screen in Settings applies
+  and returns to the menu with a short toast.
 * Main screen: symmetric Bluetooth rune in the tile and status bar, AFC badge
   (green/red/`AFC No`) on the frequency card, volume slider overlay from the
   VOL tile.

@@ -1037,7 +1037,6 @@ void opt_apply(int page, int item, int idx)
                 }
                 ui_runtime_disable();
                 s_theme = THEME_IDS[idx];
-                ui_runtime_disable();
                 ui_theme_set(s_theme);
                 s_opt_force_radio = true;
             }

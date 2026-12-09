@@ -647,14 +647,7 @@ void on_button(bool long_press)
         return;
     }
     if (s_hmi == HMI_SCANNING) {
-        if (!long_press) {
-            /* 스캔 중에는 클릭으로 취소 */
-            s_scan_running = false;
-            open_wifi_app();
-        }
-        return;
-    }
-    if (s_hmi == HMI_SCANNING) {
+        /* 스캔 중에는 롱프레스로만 취소한다 (짧은 클릭은 무시) */
         if (long_press) {
             wifi_scan_cancel();
             open_wifi_app();

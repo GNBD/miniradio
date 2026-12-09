@@ -410,8 +410,9 @@ exlu_err_t exlu_save(const char *id, const exlu_t *e, bool overwrite)
         remove(tmp);
         return EXLU_ERR_LAYOUT;
     }
-    remove(path);
+    /* rename() 이 원본을 원자적으로 대체한다: 먼저 지우면 실패 시 원본이 사라진다 */
     if (rename(tmp, path) != 0) {
+        remove(tmp);
         return EXLU_ERR_LAYOUT;
     }
     return EXLU_OK;
@@ -451,8 +452,8 @@ exlu_err_t exlu_store_raw(const char *id, const char *text, size_t len,
         remove(tmp);
         return EXLU_ERR_LAYOUT;
     }
-    remove(path);
     if (rename(tmp, path) != 0) {
+        remove(tmp);
         return EXLU_ERR_LAYOUT;
     }
     return EXLU_OK;

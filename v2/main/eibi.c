@@ -255,6 +255,7 @@ typedef struct {
     char line[220];
     int ll;
     int recs;
+    bool werr;      /* fwrite/ferror 실패 → 커밋 금지 */
 } eibi_ctx_t;
 
 static void eibi_feed(eibi_ctx_t *e, const char *buf, int n)
@@ -269,7 +270,9 @@ static void eibi_feed(eibi_ctx_t *e, const char *buf, int n)
             if (e->ll > 0 && isdigit((unsigned char)e->line[0])) {
                 eibi_rec_t rec;
                 if (eibi_parse_line(e->line, &rec)) {
-                    fwrite(&rec, sizeof(rec), 1, e->f);
+                    if (fwrite(&rec, sizeof(rec), 1, e->f) != 1) {
+                        e->werr = true;
+                    }
                     ++e->recs;
                     s_eibi_entries = e->recs;
                 }
@@ -369,6 +372,9 @@ void eibi_task(void *arg)
     {
         long wpos = ftell(f);
         int ferr = ferror(f);
+        if (ferr || ectx.werr) {
+            ok = false;         /* 잘린 DB 를 커밋하지 않는다 */
+        }
         ESP_LOGI(TAG, "EiBi write pos=%ld err=%d bytes=%d", wpos, ferr,
                  s_eibi_bytes);
     }

@@ -259,6 +259,8 @@ static uint32_t s_anim_t0;
 #define ANIM_FRAMES    11
 #define ANIM_FRAME_MS  14
 
+static int s_shift_y;   /* 세로 슬라이드 오프셋 (애니메이션) */
+
 void anim_begin(int kind)
 {
     if (!s_anim_on) {
@@ -280,6 +282,9 @@ void anim_cancel(void)
 {
     s_anim_kind = ANIM_NONE;
     s_anim_step = 0;
+    /* 중간 프레임에서 멈췄을 수 있으므로 슬라이드 오프셋을 반드시 되돌린다
+       (안 그러면 이후 모든 그리기가 아래로 밀린다) */
+    s_shift_y = 0;
 }
 
 /* ease-out cubic (정수 연산: 부동소수 없이 0..1000 스케일) */
@@ -291,7 +296,6 @@ static int anim_ease(int t)
 }
 
 static void shell_draw_body(bool clear_bg, int dx);
-static int s_shift_y;   /* 세로 슬라이드 오프셋 (애니메이션) */
 
 void anim_tick(uint32_t now)
 {
@@ -635,8 +639,9 @@ static void dx_tile_draw(int idx, int dx)
     const int gapy = 6;
     const int gx = (UI_W - (GRID_COLS * tw + (GRID_COLS - 1) * gapx)) / 2;
     const int gy = 26;
-    int col = idx % GRID_COLS;
-    int row = idx / GRID_COLS;
+    int pos = idx % GRID_PER;
+    int col = pos % GRID_COLS;
+    int row = pos / GRID_COLS;
     int x = gx + col * (tw + gapx) + dx;
     int y = gy + row * (th + gapy) + s_shift_y;
     bool cur = (idx == s_dgrid_cur);
@@ -685,8 +690,10 @@ static void grid_tile_draw(int idx, int dx)
     const int gapy = 6;
     const int gx = (UI_W - (GRID_COLS * tw + (GRID_COLS - 1) * gapx)) / 2;
     const int gy = 26;
-    int col = idx % GRID_COLS;
-    int row = idx / GRID_COLS;
+    /* 2페이지(idx >= GRID_PER)도 화면 안 좌표로 그려야 보인다 */
+    int pos = idx % GRID_PER;
+    int col = pos % GRID_COLS;
+    int row = pos / GRID_COLS;
     int x = gx + col * (tw + gapx) + dx;
     int y = gy + row * (th + gapy) + s_shift_y;
     bool cur = (idx == s_grid_cur);
@@ -850,27 +857,34 @@ static int grid_count(void)
 
 void shell_move(int d)
 {
+    bool was_anim = anim_busy();
     anim_cancel();
     if (s_level == 2) {
         int prev = s_dgrid_cur;
         s_dgrid_cur = (s_dgrid_cur + d + DX_TILE_COUNT) % DX_TILE_COUNT;
-        if (s_anim_on) {
+        if (s_anim_on && !was_anim) {
             dx_tile_draw(prev, 0);
             dx_tile_draw(s_dgrid_cur, 0);
             display_flush();
         } else {
-            dx_grid_draw(false);
+            dx_grid_draw(true);
             display_flush();
         }
     } else if (s_level == 0) {
         int n = grid_count();
         int prev = s_grid_cur;
         s_grid_cur = (s_grid_cur + d + n) % n;
-        if (s_anim_on) {
-            /* 바뀐 두 타일만 다시 그린다 */
-            grid_tile_draw(prev, 0);
-            grid_tile_draw(s_grid_cur, 0);
-            display_flush();
+        if (s_anim_on && !was_anim) {
+            if (prev / GRID_PER != s_grid_cur / GRID_PER) {
+                /* 페이지가 넘어가면 두 타일만으로는 부족하다: 전체를 다시 그린다 */
+                shell_draw_body(true, 0);
+                display_flush();
+            } else {
+                /* 같은 페이지: 바뀐 두 타일만 다시 그린다 */
+                grid_tile_draw(prev, 0);
+                grid_tile_draw(s_grid_cur, 0);
+                display_flush();
+            }
         } else {
             shell_draw_body(true, 0);
         }

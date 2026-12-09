@@ -56,6 +56,31 @@ typedef enum {
     DISPLAY_DATUM_BR,         /* 우하단 */
 } display_datum_t;
 
+/** @brief 화면을 그릴 수 있는 유일한 태스크를 지정 (NULL = 현재 태스크) */
+void display_set_owner_task(void *task);
+
+/** @brief 소유 태스크 핸들 (초기화 전에는 NULL) */
+void *display_owner_task(void);
+
+/** @brief 지금 이 태스크가 화면을 그릴 수 있는가 */
+bool display_owner_is_current(void);
+
+/**
+ * @brief 소유 태스크가 다른 태스크의 그리기 요청을 실제로 처리한다.
+ * @return 처리한 명령 수
+ */
+int display_drain_deferred(void);
+
+/** @brief 큐가 가득 차 버린 그리기 요청 수 */
+uint32_t display_cmd_dropped(void);
+
+/** @brief flush 누계: 횟수, 전송 픽셀 수, 소요 시간(us) */
+void display_stats(uint32_t *flushes, uint32_t *pixels, uint64_t *us);
+void display_stats_reset(void);
+
+/** @brief 텍스트 폭 캐시 적중/미스 */
+void display_text_width_stats(uint32_t *hits, uint32_t *misses);
+
 /** @brief 8080 병렬 버스 + 패널 초기화 (RDDID 자동 감지) */
 esp_err_t display_init(const display_config_t *cfg);
 

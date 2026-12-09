@@ -58,6 +58,7 @@
 #include "ui_shell.h"
 #include "ui_files.h"
 #include "wifi_ui.h"
+#include "ui_queue.h"
 
 void page_radio(void)
 {
@@ -268,6 +269,10 @@ void scan_list_draw(void);
 
 void ui_refresh_top(void)
 {
+    if (!display_owner_is_current()) {
+        ui_req_push(UI_REQ_REDRAW_TOP, 0, NULL);
+        return;
+    }
     switch (s_hmi) {
     case HMI_TUNE:
     case HMI_SEEK:
@@ -310,8 +315,11 @@ void ui_refresh_top(void)
         files_view_draw();
         break;
     case HMI_WIFISCAN:
-    case HMI_SCANNING:
         scan_list_draw();
+        break;
+    case HMI_SCANNING:
+        /* 스캔 중에는 스캔 애니메이션을 다시 그린다 (목록이 아님) */
+        ui_draw_wifi_scanning(0);
         break;
     case HMI_KEYPAD:
         ui_draw_keypad(&s_kp);

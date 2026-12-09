@@ -54,6 +54,8 @@
 #include "decode.h"
 #include "weather.h"
 #include "hmi.h"
+#include "lang.h"
+#include "ui_lang.h"
 
 static bool s_setup_btn_raw;
 static bool s_setup_btn_stable;
@@ -259,10 +261,49 @@ static bool setup_keypad(const char *ssid, char *out, size_t n)
     }
 }
 
+/* 언어 단계: 5x2 국기 그리드. 고르면 바로 적용하고 다음 단계로 넘어간다. */
+static void setup_lang_step(int step, int total)
+{
+    int cur = lang_index_of_current();
+    int drawn = -1;
+    while (1) {
+        setup_service();
+        int d = encoder_get_delta();
+        if (d) {
+            cur = (cur + d + 10) % 10;
+        }
+        if (cur != drawn) {
+            lang_step_draw(cur, step, total);
+            display_flush();
+            drawn = cur;
+        }
+        bool lp = false;
+        if (setup_button_event(&lp)) {
+            if (lp) {
+                return;                 /* hold: keep the current language */
+            }
+            if (cur < lang_count()) {
+                char name[24];
+                snprintf(name, sizeof(name), "%s", lang_name_at(cur));
+                lang_set(lang_code_at(cur));
+                toast(name);
+                /* 토스트가 사라질 때까지 잠깐 머문다 (0.8초) */
+                uint32_t t0 = now_ms();
+                while ((now_ms() - t0) < 800u) {
+                    setup_service();
+                    vTaskDelay(pdMS_TO_TICKS(20));
+                }
+            }
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
 static void setup_scan_wait(void)
 {
     ui_draw_wifi_scanning(0);
-    setup_progress_bottom(3, 6);
+    setup_progress_bottom(4, 7);
     display_flush();
     wifi_scan_start();
     uint32_t t0 = now_ms();
@@ -273,7 +314,7 @@ static void setup_scan_wait(void)
         if (nd != dots) {
             dots = nd;
             ui_draw_wifi_scanning(nd);
-            setup_progress_bottom(3, 6);
+            setup_progress_bottom(4, 7);
             display_flush();
         }
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -292,7 +333,7 @@ void setup_mode(void)
 
     int welcome_sel = 0;
     (void)encoder_get_delta();
-    ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 6,
+    ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 7,
                           welcome_sel);
     display_flush();
     while (1) {
@@ -300,7 +341,7 @@ void setup_mode(void)
         int wd = encoder_get_delta();
         if (wd) {
             welcome_sel = (welcome_sel + (wd > 0 ? 1 : -1) + 2) % 2;
-            ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 6,
+            ui_draw_setup_welcome("GNBD miniradio", app_version(), 1, 7,
                                   welcome_sel);
             display_flush();
         }
@@ -318,6 +359,9 @@ void setup_mode(void)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 
+    /* 2/7 언어 — 기본은 English, 고르면 바로 적용하고 3/7 로 넘어간다 */
+    setup_lang_step(2, 7);
+
     static char tzbuf[27][12];
     static const char *tzlab[27];
     for (int i = 0; i < 27; ++i) {
@@ -329,14 +373,14 @@ void setup_mode(void)
     if (tz > 26) tz = 26;
     setup_wait_options("TIME ZONE", tzlab, 27, &tz,
                        "turn: change  press: next  web: 192.168.4.1",
-                       NULL, 2, 6);
+                       NULL, 3, 7);
     s_utc_min = (int16_t)((tz - 12) * 60);
 
     bool wifi_used = false;
     static const char *const wifi_choices[] = {"CONNECT", "SKIP"};
     int choice = 0;
     setup_wait_options("WI-FI", wifi_choices, 2, &choice,
-                       "turn: change  press: next", NULL, 3, 6);
+                       "turn: change  press: next", NULL, 4, 7);
     if (choice == 0) {
         setup_scan_wait();
         const char *names[16];
@@ -372,7 +416,7 @@ void setup_mode(void)
                 ui_draw_wifi_list("WI-FI",
                                   "turn: move  press: connect  hold: skip",
                                   names, secure, rssi, count, cursor, top);
-                setup_progress_bottom(3, 6);
+                setup_progress_bottom(4, 7);
                 display_flush();
                 drawn = cursor;
                 drawn_top = top;
@@ -405,7 +449,7 @@ void setup_mode(void)
                                   DISPLAY_DATUM_TC);
                 display_draw_text(UI_W / 2, 84, ssid, DISPLAY_FONT_TINY,
                                   UI_ACC_HI, UI_BG, DISPLAY_DATUM_TC);
-                setup_progress_bottom(3, 6);
+                setup_progress_bottom(4, 7);
                 display_flush();
                 uint32_t t0 = now_ms();
                 while (!s_sta_connected && (now_ms() - t0) < 7000u) {
@@ -420,7 +464,7 @@ void setup_mode(void)
     static const char *const unit_labels[] = {"MHz", "kHz"};
     int unit = s_unit_mode ? 1 : 0;
     setup_wait_options("FREQUENCY UNIT", unit_labels, 2, &unit,
-                       "turn: change  press: next", NULL, 4, 6);
+                       "turn: change  press: next", NULL, 5, 7);
     s_unit_mode = unit ? 1 : 0;
     s_ui.unit_mode = s_unit_mode;
 
@@ -436,7 +480,7 @@ void setup_mode(void)
         }
         int th = 0;
         setup_wait_options("THEME", theme_labels, tc, &th,
-                           "turn: change  press: next", NULL, 5, 6);
+                           "turn: change  press: next", NULL, 6, 7);
         theme_apply_index(th);
     }
 
@@ -445,7 +489,7 @@ void setup_mode(void)
     };
     int batt = s_batt_view;
     setup_wait_options("BATTERY DISPLAY", batt_labels, 5, &batt,
-                       "turn: change  press: next", NULL, 6, 6);
+                       "turn: change  press: next", NULL, 7, 7);
     if (batt < 0) batt = 0;
     if (batt > 4) batt = 4;
     s_batt_view = (uint8_t)batt;

@@ -54,6 +54,7 @@
 #include "decode.h"
 #include "weather.h"
 #include "hmi.h"
+#include "ui_queue.h"
 
 /* 원본(main.c)에서는 mode_str 이 같은 번역 단위 static 함수라 길이를
  * 추론해 format-truncation 경고가 나지 않았다. 분할로 외부 함수가 되어
@@ -187,6 +188,10 @@ void fav_build(void)
 
 void fav_side_draw(void)
 {
+    if (!display_owner_is_current()) {
+        ui_req_push(UI_REQ_FAV_REDRAW, 0, NULL);
+        return;
+    }
     fav_build();
     ui_draw_card_list("Favorites", &s_fav_ui, "hold: store / delete");
 }

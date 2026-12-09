@@ -179,13 +179,35 @@ bool flashfs_write_file(const char *path, const char *data, size_t len,
     if (!flashfs_path(path, full, sizeof(full))) {
         return false;
     }
-    FILE *f = fopen(full, append ? "ab" : "wb");
+    if (!append) {
+        /* 임시 파일에 다 쓴 뒤 rename: 저장 중 리셋되어도 원본이 남는다 */
+        char tmp[192];
+        snprintf(tmp, sizeof(tmp), "%s.tmp", full);
+        FILE *f = fopen(tmp, "wb");
+        if (!f) {
+            return false;
+        }
+        size_t wr = len ? fwrite(data, 1, len, f) : 0;
+        bool err = (ferror(f) != 0);
+        fclose(f);
+        if (wr != len || err) {
+            remove(tmp);
+            return false;
+        }
+        if (rename(tmp, full) != 0) {
+            remove(tmp);
+            return false;
+        }
+        return true;
+    }
+    FILE *f = fopen(full, "ab");
     if (!f) {
         return false;
     }
     size_t wr = len ? fwrite(data, 1, len, f) : 0;
+    bool err = (ferror(f) != 0);
     fclose(f);
-    return wr == len;
+    return wr == len && !err;
 }
 
 bool flashfs_remove(const char *path)
