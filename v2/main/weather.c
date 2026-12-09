@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_http_client.h"
+#include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "app.h"
 #include "net_bridge.h"
@@ -245,6 +246,7 @@ static int wx_get(const char *url, char *buf, int cap)
             .url = url,
             .timeout_ms = 10000,
             .buffer_size = 1024,
+            .crt_bundle_attach = esp_crt_bundle_attach,
         };
         esp_http_client_handle_t c = esp_http_client_init(&cfg);
         if (c) {
@@ -404,7 +406,7 @@ static bool geocode_place(const char *name)
     }
     url_encode(name, enc, sizeof(enc));
     snprintf(url, sizeof(url),
-             "http://geocoding-api.open-meteo.com/v1/search?name=%s&count=1"
+             "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=1"
              "&language=en&format=json", enc);
     bool ok = false;
     if (wx_get(url, buf, WX_BUF) > 0) {
@@ -467,7 +469,7 @@ static void weather_task(void *arg)
     }
 
     snprintf(url, sizeof(url),
-             "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
              "&current=temperature_2m,apparent_temperature,"
              "relative_humidity_2m,weather_code,wind_speed_10m"
              "&hourly=temperature_2m,weather_code"
