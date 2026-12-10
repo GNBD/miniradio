@@ -107,7 +107,7 @@ end
 | `mr.get_bfo()` / `mr.set_bfo(hz)` | ±5000 Hz | SSB 에서만 적용 |
 | `mr.scan_ats()` | 저장 개수 | FM 대역 자동 저장(끝날 때까지 블록). FM 이 아니면 `nil, "FM only"`, 시간 초과면 `nil, "timeout"` |
 | `mr.get_mute()` / `mr.set_mute(b)` | bool | |
-| `mr.get_agc()` / `mr.set_agc(idx)` | −1~26 | −1 = AUTO |
+| `mr.get_agc()` / `mr.set_agc(idx)` | −1 = AUTO, 0~26 (FM) / 0~37 (AM·SSB) | 고정 이득 (AGC OFF) |
 | `mr.get_avc()` / `mr.set_avc(db)` | 12~90 | |
 | `mr.get_softmute()` / `mr.set_softmute(db)` | 0~63 | |
 | `mr.get_deemph()` / `mr.set_deemph(v)` | 75 또는 50 | `75`, `50`, `true`, `false` |
