@@ -103,6 +103,7 @@ static const sh_entry_t R_RADIO[] = {
     ITEM("Bandwidth", "IF filter",      SH_OPT, RM_BW),
     ITEMR("BFO",      "SSB offset",     SH_OPT, RM_BFO, REQ_SSB),
     ITEMR("RDS",      "Radio text data", SH_TGL, TG_RDS, REQ_FM),
+    ITEMR("De-emphasis", "FM 50us / 75us", SH_TGL, TG_DEEMPH, REQ_FM),
     ITEM("AGC",       "Automatic gain", SH_OPT, RM_AGC),
 };
 
@@ -117,7 +118,7 @@ static const sh_entry_t R_AUDIO[] = {
     ITEM("Volume",    "Speaker level",  SH_VOL, 0),
     ITEM("AGC",       "Automatic gain", SH_OPT, RM_AGC),
     ITEMR("AVC",      "AM/SSB max gain", SH_OPT, RM_AVC, REQ_AMSSB),
-    ITEMR("Soft mute", "AM/SSB mute depth", SH_OPT, RM_SOFTMUTE, REQ_AMSSB),
+    ITEM("Soft mute", "Mute depth", SH_OPT, RM_SOFTMUTE),
     ITEMR("Line filter", "AM audio filter", SH_TGL, TG_LINEFLT, REQ_AM),
     ITEMR("Hi-Cut",   "FM high cut",   SH_OPT, RM_HICUT, REQ_FM),
     ITEM("Squelch",   "RSSI / SNR mute", SH_OPT, RM_SQUELCH),
@@ -129,7 +130,9 @@ static const sh_entry_t R_DISPLAY[] = {
     ITEMSR("Theme",   "Colour palette", SH_OPT, ST_THEME, REQ_ANY),
     ITEMR("Animations", "Menu motion", SH_ANIM, 0, REQ_ANY),
     ITEMSR("Screen off", "Idle display timeout", SH_OPT, ST_SCREEN, REQ_ANY),
-    ITEMSR("Bottom bar", "Signal panel mode", SH_OPT, ST_SIGVIEW, REQ_ANY),
+    /* Bottom bar — 숨김(라디오 메인 화면 렌더는 그대로 둔다).
+       설정 값을 되살리려면 아래 줄의 주석을 풀면 된다. */
+    /* ITEMSR("Bottom bar", "Signal panel mode", SH_OPT, ST_SIGVIEW, REQ_ANY), */
     ITEMSR("Signal rate", "RSQ refresh", SH_OPT, ST_SIGDBG, REQ_ANY),
 };
 

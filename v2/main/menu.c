@@ -182,7 +182,6 @@ void rmenu_build(void)
             }
             break;
         case RM_AVC:
-        case RM_SOFTMUTE:
             if (s_ui.mode == RADIO_MODE_FM) {
                 continue;
             }
@@ -271,7 +270,7 @@ void rmenu_build(void)
     }
     snprintf(s_rbuf[RM_AVC], sizeof(s_rbuf[RM_AVC]), "%u", s_avc);
     snprintf(s_rbuf[RM_SOFTMUTE], sizeof(s_rbuf[RM_SOFTMUTE]), "%udB",
-             s_softmute);
+             (s_ui.mode == RADIO_MODE_FM) ? s_fm_softmute : s_softmute);
     snprintf(s_rbuf[RM_LINEFLT], sizeof(s_rbuf[RM_LINEFLT]), "%s",
              radio_am_line_filter() ? "ON" : "OFF");
     if (s_squelch_on) {
@@ -477,7 +476,8 @@ int opt_sel(int page, int item)
         case RM_AGC:     return agc_sel_index();
         case RM_RFGAIN:  return s_rfgain;
         case RM_AVC:     return s_avc;
-        case RM_SOFTMUTE: return s_softmute;
+        case RM_SOFTMUTE: return (s_ui.mode == RADIO_MODE_FM) ? s_fm_softmute
+                                                               : s_softmute;
         case RM_LINEFLT: return radio_am_line_filter() ? 0 : 1;
         case RM_HICUT:   return radio_hicut();
         case RM_SQUELCH: return s_squelch_on ? s_squelch_thr[mode_dsp_slot(s_ui.mode)] : 0;
@@ -634,12 +634,16 @@ void options_open(int page, int item)
             unit = " dB";
             s_opt.title = "AVC GAIN";
             break;
-        case RM_SOFTMUTE:
+        case RM_SOFTMUTE: {
+            /* FM 은 0..31 dB, AM/SSB 는 0..63 dB 범위의 별도 값을 쓴다. */
+            bool fm = (s_ui.mode == RADIO_MODE_FM);
             slider = true;
-            vmin = 0; vmax = 63; vstep = 1; vval = s_softmute;
+            vmin = 0; vmax = fm ? 31 : 63; vstep = 1;
+            vval = fm ? s_fm_softmute : s_softmute;
             unit = " dB";
             s_opt.title = "SOFT MUTE";
             break;
+        }
         case RM_LINEFLT:
             opt_label(n++, "ON");
             opt_label(n++, "OFF");
@@ -942,7 +946,11 @@ void opt_apply(int page, int item, int idx)
             mark_change();
             break;
         case RM_SOFTMUTE:
-            s_softmute = (uint8_t)((idx < 0) ? 0 : (idx > 63 ? 63 : idx));
+            if (s_ui.mode == RADIO_MODE_FM) {
+                s_fm_softmute = (uint8_t)((idx < 0) ? 0 : (idx > 31 ? 31 : idx));
+            } else {
+                s_softmute = (uint8_t)((idx < 0) ? 0 : (idx > 63 ? 63 : idx));
+            }
             dsp_apply();
             s_freq_dirty = true;
             mark_change();

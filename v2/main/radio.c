@@ -209,7 +209,7 @@ static void scan_rsq_show(const si4732_rsq_t *r, bool redraw)
  * 이 기기는 DX(약신호) 수신이 우선이므로, 약신호가 소프트 뮤트로 사라지지
  * 않도록 소프트 뮤트 곡선만 낮춘다.
  *
- *   FM_SOFT_MUTE_MAX_ATTENUATION  0x1302  16 -> 12 dB
+ *   FM_SOFT_MUTE_MAX_ATTENUATION  0x1302  사용자 설정(s_fm_softmute, 기본 16 dB)
  *   FM_SOFT_MUTE_SNR_THRESHOLD    0x1303   4 ->  3 dB
  *   AM_SOFT_MUTE_SNR_THRESHOLD    0x3303   8 ->  4 dB  (AM/SSB 공용)
  *
@@ -223,9 +223,10 @@ typedef struct {
     const char *name;
 } rx_prop_t;
 
-static const rx_prop_t s_rx_fm[] = {
-    { SI4732_PROP_FM_SOFT_MUTE_MAX_ATTENUATION, RADIO_FM_SOFTMUTE_DB,
-      "FM_SM_ATTN" },
+static rx_prop_t s_rx_fm[] = {
+    /* 최대 감쇠는 Audio ▸ Soft mute 설정(s_fm_softmute)으로 적용 직전에
+       채운다. SNR 임계값만 DX 프로파일 고정값이다. */
+    { SI4732_PROP_FM_SOFT_MUTE_MAX_ATTENUATION, 0, "FM_SM_ATTN" },
     { SI4732_PROP_FM_SOFT_MUTE_SNR_THRESHOLD,    3, "FM_SM_SNR"  },
 };
 
@@ -280,6 +281,7 @@ static void radio_rx_profile_apply(void)
         return;
     }
     if (s_radio.func == SI4732_FUNC_FM) {
+        s_rx_fm[0].value = s_fm_softmute;
         rx_profile_apply("fm", s_rx_fm,
                          (int)(sizeof(s_rx_fm) / sizeof(s_rx_fm[0])));
         rx_log_fm_blend();

@@ -32,6 +32,8 @@
 - [x] Wi-Fi 스캔/연결(BLE 내부 RAM 선점 → PSRAM 이동)
 - [x] 언어팩 로더(out(k,v) 버그, 러시아어)
 - [x] 애드온 E_MEM: task(스택 재시도)
+- [x] 애드온 실행 즉시 재부팅(PSRAM 태스크 스택 → 내부 RAM 12 KB/10 KB, 스크립트 재읽기 제거)
+- [x] 애드온 진입 전 BLE/Wi-Fi 정리 대기(50 ms)
 - [x] 크래시 오류 화면 + coredump + WDT panic
 - [x] 힙/스택 계측(health 확장, low-stack 경고)
 - [x] .bak 파일 제거

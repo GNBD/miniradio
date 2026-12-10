@@ -45,6 +45,7 @@ storage_ext_t s_ext;
 int8_t   s_agc_idx = -1;  /* -1=AUTO, 0..N=AGC off + fixed index */
 uint8_t  s_rfgain = 0;   /* 0=AUTO (RF AGC 자동) */
 uint8_t  s_softmute = 4;
+uint8_t  s_fm_softmute = RADIO_FM_SOFTMUTE_DEFAULT_DB;
 uint8_t  s_avc = 60;
 bool     s_squelch_on = false;
 uint8_t  s_squelch_type[4] = {0, 0, 0, 0};

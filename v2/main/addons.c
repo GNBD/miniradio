@@ -20,7 +20,6 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -44,10 +43,14 @@ static const char *TAG = "addons";
 
 #define ADDON_DIR   "addons"
 #define TRUST_FILE  "addons/.trust"
-/* Lua 태스크 스택은 PSRAM 에서 잡는다(24 KB). 내부 RAM 이 Wi-Fi/BLE 로
-   줄어들 때 12→8→6 KB 로 줄여 쓰던 예전 방식은 6 KB 스택에서 Lua 파서가
-   넘어 바로 리셋되는 원인이었다. PSRAM 스택은 넉넉하고 내부 RAM 을 쓰지 않는다. */
-#define ADDON_STACK_BYTES (24 * 1024)
+/* Lua 태스크 스택은 내부 RAM 에서 잡는다. PSRAM 스택은 SPI 플래시 캐시를
+   내리는 호출(flashfs/LittleFS, NVS, Wi-Fi)과 같이 쓸 수 없다: 이 빌드는
+   CONFIG_SPI_FLASH_AUTO_SUSPEND 가 꺼져 있어, 스택이 PSRAM 에 있는 태스크가
+   플래시를 읽는 순간 캐시가 꺼진 채로 스택을 건드리게 되어 즉시 패닉한다.
+   Lua VM·객체·바이트코드와 스크립트 버퍼는 그대로 PSRAM 을 쓴다.
+   내부 RAM 이 빠듯할 때를 위해 12 KB → 10 KB 한 번만 폴백한다(6 KB 금지). */
+#define ADDON_STACK_BYTES    (12 * 1024)
+#define ADDON_STACK_FALLBACK (10 * 1024)
 
 static bool s_unknown;
 static bool s_root;
@@ -534,6 +537,10 @@ static void addons_enter_exclusive(bool allow_wifi)
             wifi_start_ap();
         }
     }
+    /* Wi-Fi/BLE 를 내린 직후에는 드라이버 태스크/버퍼가 아직 정리 중이라
+       내부 RAM 이 곧바로 돌아오지 않는다. 애드온 태스크 스택은 내부 RAM
+       에서 잡으므로, 회수·단편화 정리가 끝난 뒤 올리도록 잠깐 쉰다. */
+    vTaskDelay(pdMS_TO_TICKS(50));
     /* 메인 태스크에서만 호출된다(웹/콘솔 실행은 UI 큐로 위임). 그래서
        여기서 Wi-Fi 를 꺼도 httpd 자기정지 데드락이 없다. */
 }
@@ -571,17 +578,22 @@ void addons_loading_screen(const char *msg)
 typedef struct {
     char file[64];
     bool root;
+    char *src;      /* addons_run_path() 가 이미 읽어 둔 스크립트(PSRAM) */
+    size_t len;
 } app_job_t;
 
 static void app_task(void *arg)
 {
     app_job_t *job = (app_job_t *)arg;
-    const char *path = job->file;
+    /* 스크립트는 여기서 다시 읽지 않는다: 플래시를 읽는 호출은 실행 경로
+       (addons_run_path)에서 끝냈고, 이 태스크는 넘겨받은 버퍼만 쓴다. */
+    char *src = job->src;
+    size_t len = job->len;
+    job->src = NULL;
 
-    char *src = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
-    size_t len = 0;
-    if (!src || !flashfs_read_file(path, src, ADDON_SCRIPT_MAX, &len)) {
+    if (!src) {
         snprintf(s_err, sizeof(s_err), "%s: read failed", job->file);
+        addons_toast(s_err);
         goto done;
     }
 
@@ -617,7 +629,7 @@ done:
     ESP_LOGI(TAG, "add-on finished (heap %u, psram %u)",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    vTaskDeleteWithCaps(NULL);
+    vTaskDelete(NULL);
 }
 
 /* /flash 기준 상대 경로의 .lua 를 실행형 애드온으로 실행한다. */
@@ -645,9 +657,9 @@ bool addons_run_path(const char *path)
     }
     uint32_t crc = flashfs_crc(buf, len);
     bool wifi = header_wants_wifi(buf, len);
-    heap_caps_free(buf);
 
     if (!trust_has(path, crc) && !s_unknown) {
+        heap_caps_free(buf);
         addons_toast(tr("Unknown sources is off"));
         snprintf(s_err, sizeof(s_err), "%s", tr("Unknown sources is off"));
         return false;
@@ -655,38 +667,43 @@ bool addons_run_path(const char *path)
 
     app_job_t *job = heap_caps_calloc(1, sizeof(app_job_t), MALLOC_CAP_SPIRAM);
     if (!job) {
+        heap_caps_free(buf);
         snprintf(s_err, sizeof(s_err), "E_MEM: job");
         return false;
     }
     snprintf(job->file, sizeof(job->file), "%s", path);
     job->root = s_root;
+    job->src = buf;     /* 검사에 쓴 버퍼를 그대로 넘긴다(다시 읽지 않음) */
+    job->len = len;
 
     s_app_exit = false;
     s_app_done = false;
     addons_loading_screen("ADD-ON LOADING...");
     addons_enter_exclusive(wifi);
-    /* Wi-Fi/BLE 를 내린 직후에는 드라이버 태스크가 아직 정리 중이다.
-       같은 순간에 Lua 태스크를 띄우면 스택·힙 경쟁으로 바로 튕기므로
-       한 박자 쉬어 준다. */
-    vTaskDelay(pdMS_TO_TICKS(30));
     ESP_LOGI(TAG, "enter add-on %s (wifi %d, heap %u, psram %u)", path,
              (int)wifi, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
-    /* 태스크 스택(24 KB)과 TCB 를 PSRAM 에서 잡는다. 끝나면
-       vTaskDeleteWithCaps() 가 둘 다 반납하므로 내부 RAM 은 건드리지 않는다.
+    /* 스택(12 KB)과 TCB 는 내부 RAM 에서 잡는다(xTaskCreate 의 기본 캡).
+       실패하면 10 KB 로 한 번만 줄여 보고, 그래도 안 되면 실행하지 않는다.
        우선순위는 UI 메인 루프(1)와 같게 둔다: 높이면 화면/입력 처리가 밀린다. */
     s_app_active = true;
     TaskHandle_t th = NULL;
-    BaseType_t rc = xTaskCreateWithCaps(app_task, "addon_app",
-                                        ADDON_STACK_BYTES, job, 1, &th,
-                                        MALLOC_CAP_SPIRAM);
+    BaseType_t rc = xTaskCreate(app_task, "addon_app", ADDON_STACK_BYTES,
+                                job, 1, &th);
+    if (rc != pdPASS) {
+        ESP_LOGW(TAG, "12 KB stack failed, retry with 10 KB (heap %u)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        rc = xTaskCreate(app_task, "addon_app", ADDON_STACK_FALLBACK,
+                         job, 1, &th);
+    }
     if (rc != pdPASS) {
         s_app_active = false;
+        heap_caps_free(job->src);
         heap_caps_free(job);
         addons_restore_system();
-        snprintf(s_err, sizeof(s_err), "E_MEM: task (psram %u B)",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        snprintf(s_err, sizeof(s_err), "E_MEM: task (heap %u B)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         return false;
     }
     ESP_LOGI(TAG, "add-on start %s (heap %u, psram %u)", path,

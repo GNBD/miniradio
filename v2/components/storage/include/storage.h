@@ -212,6 +212,10 @@ esp_err_t storage_save_setup_done(bool done);
 esp_err_t storage_load_rf_gain(uint8_t *out);
 esp_err_t storage_save_rf_gain(uint8_t value);
 
+/** @brief FM 소프트 뮤트 최대 감쇠 로드/저장 (0..31 dB, 없으면 ESP_ERR_NOT_FOUND) */
+esp_err_t storage_load_fm_sm(uint8_t *out);
+esp_err_t storage_save_fm_sm(uint8_t value);
+
 /** @brief FM Hi-Cut 단계 로드/저장 (0=Off, 1..6 = 2k..11k) */
 esp_err_t storage_load_hicut(uint8_t *out);
 esp_err_t storage_save_hicut(uint8_t value);

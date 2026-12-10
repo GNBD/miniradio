@@ -42,9 +42,9 @@ extern "C" {
 #define TUNE_COALESCE_MS   15
 #define BFO_MAX_HZ         5000
 #define UI_THEME_CUSTOM    6
-/* FM 소프트 뮤트 최대 감쇠(dB). AN332 기본 16 dB 는 약신호를 너무 많이
-   깎아서 DX 수신에 불리하다. radio.c 의 RX 프로파일과 같은 값을 쓴다. */
-#define RADIO_FM_SOFTMUTE_DB 12
+/* FM 소프트 뮤트 최대 감쇠(dB)의 기본값. AN332 칩 기본은 16 dB 이며,
+   Settings ▸ Audio ▸ Soft mute 에서 0..31 dB 로 조절하고 NVS 에 저장한다. */
+#define RADIO_FM_SOFTMUTE_DEFAULT_DB 16
 
 enum {
     RM_BACK = 0,
@@ -184,6 +184,7 @@ extern storage_ext_t s_ext;
 extern int8_t   s_agc_idx;  /* -1=AUTO, 0..N=AGC off + fixed index */
 extern uint8_t  s_rfgain;    /* legacy FM LNA value */
 extern uint8_t  s_softmute;
+extern uint8_t  s_fm_softmute;   /* FM 소프트 뮤트 최대 감쇠 dB (0..31) */
 extern uint8_t  s_avc;
 extern bool     s_squelch_on;
 extern uint8_t  s_squelch_type[4];

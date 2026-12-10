@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,337,552 | `8135792551e03a15334a449655fa9999d24f159300fae5b44bfab68ca9288ca4` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,272,016 | `6694fa4c31e6b522055ac541d236e29cf2cf949b36ef84edac19d89ac059b85d` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,338,224 | `d144db5a117e1ca9ca3037239a6cdf1654715fdbf5167182216b528a7a9362d3` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,272,688 | `b169996bc7c2f85654ab918030bd875c9ce58cac4753c8eb0aeda77f535c77c1` |
 | `bootloader.bin` | `0x0` | 22,496 | `aded8edccb3bfc6b0657c0033e6562af16df40f37c22ada5138ee20b319ba555` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -43,9 +43,14 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 * Lua 5.4.7 add-on engine: execution-only apps (`-- @name`, optional `-- @wifi`),
   started straight from Files, running in an exclusive mode (decoder, BLE,
   Wi-Fi and stream audio stopped; Wi-Fi only when `-- @wifi` is declared or
-  `mr.wifi_on()` is called). The Lua heap, script buffer and the 24 KiB task
-  stack all come from PSRAM, so entry never competes with Wi-Fi for internal
-  RAM; nothing of the engine is resident while no add-on runs — about 350
+  `mr.wifi_on()` is called). The Lua heap and script buffer come from PSRAM;
+  the 12 KiB task stack (10 KiB when internal RAM is tight) stays in internal
+  RAM, because this build has `CONFIG_SPI_FLASH_AUTO_SUSPEND` off and a task
+  whose stack lives in PSRAM panics as soon as it reads SPI flash
+  (LittleFS, NVS, Wi-Fi). Entry waits 50 ms after BLE/Wi-Fi are stopped so the
+  internal RAM is back before the task is created; the script is read once and
+  handed to the task, which reads no flash itself. Nothing of the engine is
+  resident while no add-on runs — about 350
   bytes of plain
   flags/queues in total. `Unknown sources` + `Root` live under
   Settings ▸ Add-ons ▸ Add-on Settings; three built-in examples
@@ -57,10 +62,15 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
   a 5x2 flag picker and a 16x16 Hangul bitmap font; the boot progress line
   follows the `boot.loading` key. A `.lua` picked in Files can be installed as
   a pack (`Language pack`).
-* Receive profile applied per mode on power-up: FM soft-mute attenuation
-  16→12 dB, FM soft-mute SNR threshold 4→3 dB, AM/SSB soft-mute SNR threshold
-  8→4 dB (old → new values logged as `rx fm FM_SM_ATTN 0x1302 ...`, and the
-  FM stereo/mono blend thresholds are logged read-only).
+* Receive profile applied per mode on power-up: FM soft-mute SNR threshold
+  4→3 dB, AM/SSB soft-mute SNR threshold 8→4 dB (old → new values logged as
+  `rx fm FM_SM_ATTN 0x1302 ...`, and the FM stereo/mono blend thresholds are
+  logged read-only). FM soft-mute depth is no longer fixed: Audio ▸ Soft mute
+  adjusts it (0–31 dB, default 16 dB, saved in NVS under `fmsm`).
+* Radio ▸ De-emphasis (FM 50us / 75us) is a toggle in the radio menu; Audio ▸
+  Soft mute is shared by FM and AM/SSB (AM/SSB keeps its own 0–63 dB value).
+  Display ▸ Bottom bar is hidden from the menu (the main-screen signal panel
+  still renders as before).
 * Decoder sources and screens are kept but their menu entry is hidden
   (`[미완성]` markers in `ui/ui_shell.c`).
 * Wi-Fi: five-segment mode row (`OFF AP STA SAVED SCAN`), scanned and saved

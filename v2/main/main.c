@@ -345,7 +345,7 @@ void dsp_apply(void)
         return;
     }
     if (s_radio.func == SI4732_FUNC_FM) {
-        si4732_set_fm_soft_mute(&s_radio, RADIO_FM_SOFTMUTE_DB);
+        si4732_set_fm_soft_mute(&s_radio, s_fm_softmute);
         agc_apply();
     } else {
         agc_apply();

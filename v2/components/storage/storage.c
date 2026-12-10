@@ -38,6 +38,7 @@ static esp_err_t store_open(nvs_open_mode_t mode, nvs_handle_t *h)
 #define KEY_BATTCAL  "battcal"
 #define KEY_SETUP    "setup"
 #define KEY_RFGAIN   "rfag"
+#define KEY_FMSM     "fmsm"
 #define KEY_HICUT    "hicut"
 #define KEY_DECOPT   "decopt"
 #define KEY_QUICK    "quickcfg"
@@ -782,6 +783,44 @@ esp_err_t storage_save_rf_gain(uint8_t value)
     nvs_handle_t handle;
     ESP_RETURN_ON_ERROR(store_open(NVS_READWRITE, &handle), TAG, "nvs open");
     esp_err_t err = nvs_set_u8(handle, KEY_RFGAIN, (value <= 27u) ? value : 0u);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err;
+}
+
+/**
+ * @brief FM 소프트 뮤트 최대 감쇠 로드
+ *
+ * 저장값: 1..32 = 감쇠 0..31 dB (값 - 1). 0 은 "저장한 적 없음" 이므로
+ * 호출자는 기본값을 그대로 둔다(0 dB 도 유효한 설정이라 +1 로 옮겨 적는다).
+ */
+esp_err_t storage_load_fm_sm(uint8_t *out)
+{
+    ESP_RETURN_ON_FALSE(out, ESP_ERR_INVALID_ARG, TAG, "null fm sm");
+    nvs_handle_t handle;
+    if (store_open(NVS_READONLY, &handle) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint8_t v = 0;
+    esp_err_t err = nvs_get_u8(handle, KEY_FMSM, &v);
+    nvs_close(handle);
+    if (err != ESP_OK || v == 0 || v > 32u) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    *out = (uint8_t)(v - 1u);
+    return ESP_OK;
+}
+
+esp_err_t storage_save_fm_sm(uint8_t value)
+{
+    nvs_handle_t handle;
+    ESP_RETURN_ON_ERROR(store_open(NVS_READWRITE, &handle), TAG, "nvs open");
+    if (value > 31u) {
+        value = 31u;
+    }
+    esp_err_t err = nvs_set_u8(handle, KEY_FMSM, (uint8_t)(value + 1u));
     if (err == ESP_OK) {
         err = nvs_commit(handle);
     }

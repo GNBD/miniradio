@@ -124,6 +124,7 @@ void do_save(void)
     esp_err_t e_pre = storage_save_presets(&s_presets);
     esp_err_t e_ats = storage_save_ats(&s_ats_list);
     esp_err_t e_rfg = storage_save_rf_gain(s_rfgain);
+    esp_err_t e_fsm = storage_save_fm_sm(s_fm_softmute);
     {
         storage_bandstep_t bs = { 0 };
         bs.magic = STORAGE_MAGIC_BSTEP;
@@ -136,11 +137,11 @@ void do_save(void)
         }
     }
     if (e_ext != ESP_OK || e_cfg != ESP_OK || e_pre != ESP_OK ||
-        e_ats != ESP_OK || e_rfg != ESP_OK) {
-        ESP_LOGW(TAG, "save failed ext=%s cfg=%s pre=%s ats=%s rfg=%s",
+        e_ats != ESP_OK || e_rfg != ESP_OK || e_fsm != ESP_OK) {
+        ESP_LOGW(TAG, "save failed ext=%s cfg=%s pre=%s ats=%s rfg=%s fmsm=%s",
                  esp_err_to_name(e_ext), esp_err_to_name(e_cfg),
                  esp_err_to_name(e_pre), esp_err_to_name(e_ats),
-                 esp_err_to_name(e_rfg));
+                 esp_err_to_name(e_rfg), esp_err_to_name(e_fsm));
     }
     s_save_ms = now_ms();
     s_dirty = false;
@@ -227,6 +228,12 @@ void restore_settings(const storage_settings_t *cfg)
         s_agc_idx = -1;   /* legacy / invalid -> AUTO */
     }
     storage_load_rf_gain(&s_rfgain);
+    {
+        uint8_t fm_sm = 0;
+        if (storage_load_fm_sm(&fm_sm) == ESP_OK && fm_sm <= 31u) {
+            s_fm_softmute = fm_sm;
+        }
+    }
     s_softmute = s_ext.soft_mute;
     if (s_softmute == 0) {
         s_softmute = 4;
