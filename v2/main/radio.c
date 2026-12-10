@@ -233,6 +233,28 @@ static const rx_prop_t s_rx_am[] = {
     { SI4732_PROP_AM_SOFT_MUTE_SNR_THRESHOLD,    4, "AM_SM_SNR"  },
 };
 
+/* FM 스테레오/모노 블렌드 임계값은 청감 판단이 필요해 건드리지 않고,
+ * 지금 칩에 들어 있는 값을 로그로 남긴다 (실기에서 튜닝할 때의 기준). */
+static void rx_log_fm_blend(void)
+{
+    static const struct {
+        uint16_t prop;
+        const char *name;
+    } blend[] = {
+        { 0x1800, "BLEND_RSSI_ST" },
+        { 0x1801, "BLEND_RSSI_MO" },
+        { 0x1804, "BLEND_SNR_ST"  },
+        { 0x1805, "BLEND_SNR_MO"  },
+    };
+    for (size_t i = 0; i < sizeof(blend) / sizeof(blend[0]); ++i) {
+        uint16_t v = 0;
+        if (si4732_get_property(&s_radio, blend[i].prop, &v) == ESP_OK) {
+            ESP_LOGI(TAG, "rx fm %s 0x%04X = %d", blend[i].name,
+                     (unsigned)blend[i].prop, (int)v);
+        }
+    }
+}
+
 static void rx_profile_apply(const char *tag, const rx_prop_t *tab, int n)
 {
     for (int i = 0; i < n; ++i) {
@@ -260,6 +282,7 @@ static void radio_rx_profile_apply(void)
     if (s_radio.func == SI4732_FUNC_FM) {
         rx_profile_apply("fm", s_rx_fm,
                          (int)(sizeof(s_rx_fm) / sizeof(s_rx_fm[0])));
+        rx_log_fm_blend();
     } else {
         rx_profile_apply("am", s_rx_am,
                          (int)(sizeof(s_rx_am) / sizeof(s_rx_am[0])));
