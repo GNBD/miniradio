@@ -166,7 +166,7 @@ The status bar shows the same small symmetric Bluetooth rune as the menu tile
 five segments (`OFF AP STA SAVED SCAN`); in STA the scanned networks (plus
 saved ones not in range) fill the list below, rescanning every 15 s while the
 screen is open, and a saved SSID is connected automatically. `SAVED` lists the
-networks in `/flash/wifi.txt` for connect/delete.
+networks kept in NVS for connect/delete.
 
 `Weather` uses Open-Meteo (no key): current temperature, feels-like, humidity
 and wind, an animated condition icon (sun, cloud, rain, snow, thunder; static

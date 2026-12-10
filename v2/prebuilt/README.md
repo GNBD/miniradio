@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,336,624 | `b19f7b380461d94c100266e943f0f5f3a5c89a3d23add56ad72513be6c3b7830` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,271,088 | `5551a758cfe999d9236e5839d6a4ee5e3e2961f3ed485195a74ab91750222f94` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,337,552 | `8135792551e03a15334a449655fa9999d24f159300fae5b44bfab68ca9288ca4` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,272,016 | `6694fa4c31e6b522055ac541d236e29cf2cf949b36ef84edac19d89ac059b85d` |
 | `bootloader.bin` | `0x0` | 22,496 | `aded8edccb3bfc6b0657c0033e6562af16df40f37c22ada5138ee20b319ba555` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -43,8 +43,10 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 * Lua 5.4.7 add-on engine: execution-only apps (`-- @name`, optional `-- @wifi`),
   started straight from Files, running in an exclusive mode (decoder, BLE,
   Wi-Fi and stream audio stopped; Wi-Fi only when `-- @wifi` is declared or
-  `mr.wifi_on()` is called). Nothing of the engine (Lua state, task stack,
-  script buffer) is resident while no add-on runs — about 350 bytes of plain
+  `mr.wifi_on()` is called). The Lua heap, script buffer and the 24 KiB task
+  stack all come from PSRAM, so entry never competes with Wi-Fi for internal
+  RAM; nothing of the engine is resident while no add-on runs — about 350
+  bytes of plain
   flags/queues in total. `Unknown sources` + `Root` live under
   Settings ▸ Add-ons ▸ Add-on Settings; three built-in examples
   (`signal.lua`, `morse.lua`, `waterfall.lua`) and a CRC trust list in
@@ -63,10 +65,11 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
   (`[미완성]` markers in `ui/ui_shell.c`).
 * Wi-Fi: five-segment mode row (`OFF AP STA SAVED SCAN`), scanned and saved
   networks in the list area, 15 s background rescan in STA, automatic connect
-  to a saved SSID, and a `SAVED` list with delete. Saved networks live in
-  `/flash/wifi.txt`.
+  to a saved SSID, and a `SAVED` list with delete. Saved networks live in NVS.
 * Weather: Open-Meteo current conditions, hourly strip, three-day page and an
-  animated condition icon; last answer cached in `/flash/weather.json`.
+  animated condition icon; last answer cached in `/flash/weather.json`. A
+  failed request retries over `http://` and shows its reason on screen
+  (`Wi-Fi off`, `tls/conn`, `http <code>`, `bad json`).
 * Web UI: `/api/files` list/upload/download/delete, a `/files` page, and
   `/flash/web/index.html` (plus `/web/*` static files) replacing the built-in
   page when present.

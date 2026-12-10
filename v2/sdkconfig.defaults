@@ -19,16 +19,23 @@ CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 # Wi-Fi/LWIP 버퍼를 PSRAM 에서도 할당한다. 내부 RAM 이 BLE 와 WiFi 드라이버를
 # 동시에 감당하지 못해 "malloc buffer fail" 로 wifi init 이 실패하던 문제 해결.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
-# 내부 RAM 절약: RX/TX 버퍼 수를 기본값보다 줄인다.
-# static RX 는 내부 RAM+IRAM 을 쓰므로 최소로, TX 는 dynamic 으로 옮긴다.
+# 내부 RAM 절약: RX 버퍼 수를 기본값보다 줄인다.
+# static RX 는 내부 RAM+IRAM 을 쓰므로 최소로 둔다.
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
-CONFIG_ESP_WIFI_TX_BUFFER_TYPE=1
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+# TX 버퍼는 dynamic 을 쓸 수 없다: SPIRAM_TRY_ALLOCATE_WIFI_LWIP 와 함께
+# 선택하면 Kconfig 가 dynamic 을 막아 static(16 x 약 1.6 KB)으로 고정된다.
+# DMA 는 내부 RAM 만 쓰므로 TX 는 이대로 내부에 두는 것이 맞다.
 # static RX 를 2 로 줄였으므로 BA window 도 그 절반 이하로 맞춘다(빌드 검사).
 CONFIG_ESP_WIFI_RX_BA_WIN=2
 # RX 버퍼를 IRAM 에 두지 않아 내부 IRAM/RAM 을 아낀다.
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+
+# ---- mbedTLS(HTTPS/TLS): 버퍼를 PSRAM 에서 잡는다 ----
+# TLS 입출력 버퍼(기본 16 KB x2)를 내부 DRAM 에서 연속으로 확보하지 못해
+# esp_http_client_open 이 실패하던 문제 해결. DNS/소켓 같은 작은 할당은
+# 그대로 내부 RAM 을 쓰고, 큰 mbedTLS 버퍼만 PSRAM 으로 간다.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 # ---- 진단: 패닉 시 coredump 를 flash(coredump 파티션)에 남긴다 ----
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y

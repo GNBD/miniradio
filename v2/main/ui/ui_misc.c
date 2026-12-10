@@ -353,12 +353,14 @@ void ui_draw_choice(const char *title, const char *sub,
     int y0 = (UI_H - h) / 2 - 6;
     panel(30, y0, 260, h, 18, UI_PANEL, UI_LINE);
 
-    display_draw_text(UI_W / 2, (int16_t)(y0 + 10), title ? title : "",
+    /* 제목(16px) 아래에 부제(8px)를 둔다. 예전에는 부제가 제목 칸에
+       겹쳤고, 선택지 글자가 알약(22px) 아래로 넘쳐 있었다. */
+    display_draw_text(UI_W / 2, (int16_t)(y0 + 8), title ? title : "",
                       DISPLAY_FONT_SMALL, UI_FG, UI_PANEL, DISPLAY_DATUM_TC);
     if (sub && sub[0]) {
         char buf[64];
         fit_text(buf, sizeof(buf), sub, DISPLAY_FONT_TINY, 234);
-        display_draw_text(UI_W / 2, (int16_t)(y0 + 24), buf, DISPLAY_FONT_TINY,
+        display_draw_text(UI_W / 2, (int16_t)(y0 + 26), buf, DISPLAY_FONT_TINY,
                           UI_MUTED, UI_PANEL, DISPLAY_DATUM_TC);
     }
 
@@ -370,7 +372,8 @@ void ui_draw_choice(const char *title, const char *sub,
         if (!on) {
             display_draw_round_rect(44, (int16_t)y, 232, 22, 10, UI_LINE);
         }
-        display_draw_text(UI_W / 2, (int16_t)(y + 11), tr(opts[i]),
+        /* 알약 높이 22px - 글자 16px → 위에서 3px 들어간 중앙 */
+        display_draw_text(UI_W / 2, (int16_t)(y + 3), tr(opts[i]),
                           DISPLAY_FONT_SMALL, on ? 0xFFFF : UI_FG,
                           on ? UI_ACC : UI_CELL, DISPLAY_DATUM_TC);
     }

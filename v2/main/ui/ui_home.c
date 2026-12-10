@@ -228,7 +228,7 @@ void ui_draw_weather(const ui_state_t *s, int state, int page,
                      const char *feels, const char *humidity, const char *wind,
                      const wx_hour_t *hours, int nh,
                      const wx_day_t *days, int nd,
-                     int frame, bool cached)
+                     int frame, bool cached, const char *reason)
 {
     display_fill_screen(UI_BG);
 
@@ -270,8 +270,12 @@ void ui_draw_weather(const ui_state_t *s, int state, int page,
         ui_draw_weather_icon(8, 38, 96, 88, 3, 0);
         display_draw_text(120, 54, "NO DATA", DISPLAY_FONT_SMALL, UI_WARN,
                           UI_BG, DISPLAY_DATUM_TL);
-        display_draw_text(120, 78, "check Wi-Fi", DISPLAY_FONT_TINY, UI_MUTED,
-                          UI_BG, DISPLAY_DATUM_TL);
+        /* 실패 사유: "Wi-Fi off", "tls/conn", "http 404", "bad json" … */
+        char why[28];
+        fit_text(why, sizeof(why), (reason && reason[0]) ? reason : "no answer",
+                 DISPLAY_FONT_TINY, 190);
+        display_draw_text(120, 78, why, DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                          DISPLAY_DATUM_TL);
         display_draw_text(120, 94, "press: place", DISPLAY_FONT_TINY,
                           UI_ACC_HI, UI_BG, DISPLAY_DATUM_TL);
         display_draw_text(UI_W / 2, UI_H - 24, "hold: back", DISPLAY_FONT_TINY,

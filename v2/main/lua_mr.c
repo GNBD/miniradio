@@ -823,7 +823,9 @@ static int l_get_theme(lua_State *L)
 static int l_set_theme(lua_State *L)
 {
     int v = (int)luaL_checkinteger(L, 1);
-    if (v < 0 || v > UI_THEME_CUSTOM) {
+    /* 0/3=Light, 1=Black, 2=White, 4=Dark, 5=Green, 7=Blue, 8=Amber,
+       9=Coral. 6 은 커스텀 레이아웃 전용이라 애드온에서는 막는다. */
+    if (v < 0 || v > 9 || v == UI_THEME_CUSTOM) {
         return luaL_error(L, "E_ARG: theme");
     }
     s_theme = (uint8_t)v;
@@ -1082,11 +1084,13 @@ static int l_fs_read(lua_State *L)
     bool ok = flashfs_read_file(p, buf, ADDON_SCRIPT_MAX, &len);
     if (ok) {
         lua_pushlstring(L, buf, len);
-    } else {
-        lua_pushnil(L);
+        heap_caps_free(buf);
+        return 1;
     }
     heap_caps_free(buf);
-    return ok ? 1 : 2;
+    lua_pushnil(L);
+    lua_pushstring(L, "read failed");
+    return 2;
 }
 
 static int l_fs_write(lua_State *L)
@@ -1352,7 +1356,9 @@ static int l_http_get(lua_State *L)
         return 2;
     }
     int got = 0;
-    if (esp_http_client_open(cl, 0) == ESP_OK) {
+    char why[24] = "";
+    esp_err_t err = esp_http_client_open(cl, 0);
+    if (err == ESP_OK) {
         esp_http_client_fetch_headers(cl);
         int r;
         while (got < cap && (r = esp_http_client_read(cl, buf + got,
@@ -1360,14 +1366,26 @@ static int l_http_get(lua_State *L)
             got += r;
         }
         esp_http_client_close(cl);
+    } else {
+        snprintf(why, sizeof(why), "open failed (%d)", (int)err);
     }
     int status = esp_http_client_get_status_code(cl);
     esp_http_client_cleanup(cl);
     buf[got] = '\0';
     lua_pushlstring(L, buf, (size_t)got);
     lua_pushinteger(L, status);
+    /* 세 번째 값: 실패 사유 (성공이면 nil). 두 값만 쓰던 스크립트도 그대로 돈다. */
+    if (status == 200 && got > 0) {
+        lua_pushnil(L);
+    } else if (why[0]) {
+        lua_pushstring(L, why);
+    } else if (status != 200) {
+        lua_pushfstring(L, "http %d", status);
+    } else {
+        lua_pushstring(L, "empty body");
+    }
     heap_caps_free(buf);
-    return 2;
+    return 3;
 }
 
 /* ------------------------------------------------------------- 등록 */

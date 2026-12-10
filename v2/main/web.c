@@ -2593,7 +2593,8 @@ static const char *ctype_of(const char *name)
     return "application/octet-stream";
 }
 
-/* 웹 파일 관리자에서 감출 파일: wifi.txt 는 SSID/비밀번호가 평문이다. */
+/* 웹 파일 관리자에서 감출 파일: 예전 펌웨어가 남긴 wifi.txt 에는
+   SSID/비밀번호가 평문이라 목록·다운로드에서 계속 숨긴다. */
 static bool web_file_hidden(const char *path)
 {
     const char *base = path ? strrchr(path, '/') : NULL;
@@ -2724,7 +2725,7 @@ static esp_err_t http_files_download_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, "path");
     }
     if (web_file_hidden(full)) {
-        /* 평문 SSID/비밀번호가 담긴 wifi.txt 는 목록에도 내려받기에도 내보내지 않는다 */
+        /* 예전 펌웨어의 평문 wifi.txt 는 목록에도 내려받기에도 내보내지 않는다 */
         httpd_resp_send_404(req);
         return ESP_OK;
     }

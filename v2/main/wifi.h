@@ -3,7 +3,7 @@
  * Copyright (c) miniradio Contributors
  * Copyright (c) 2026 GNBD
  *
- * Wi-Fi lifecycle and the saved-network list (/flash/wifi.txt).
+ * Wi-Fi lifecycle and the saved-network list (NVS namespace "wifi").
  */
 #pragma once
 

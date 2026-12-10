@@ -16,8 +16,8 @@
 #include "esp_event.h"
 #include "esp_netif_sntp.h"
 #include "esp_heap_caps.h"
+#include "nvs.h"
 #include "app.h"
-#include "flashfs.h"
 #include "wifi.h"
 
 static const char *TAG = "wifi";
@@ -398,8 +398,11 @@ void wifi_scan_cancel(void)
 
 /* ------------------------------------------------------- 저장된 Wi-Fi 목록 */
 
+/* 저장 목록은 NVS 한 곳에만 둔다(플래시 파일 없음). 단일 SSID/비밀번호는
+   설정 저장소(storage)가 따로 보관한다. */
 #define WIFI_SAVED_MAX 8
-#define WIFI_SAVED_FILE "wifi.txt"
+#define WIFI_NVS_NS    "wifi"
+#define WIFI_NVS_KEY   "saved"
 
 typedef struct {
     char ssid[33];
@@ -417,44 +420,54 @@ static void saved_load(void)
     }
     s_saved_loaded = true;
     s_saved_n = 0;
-    char buf[700];
-    size_t len = 0;
-    if (!flashfs_ready() || !flashfs_read_file(WIFI_SAVED_FILE, buf, sizeof(buf),
-                                               &len)) {
+    memset(s_saved, 0, sizeof(s_saved));
+    nvs_handle_t h;
+    if (nvs_open(WIFI_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    char *save = NULL;
-    for (char *line = strtok_r(buf, "\n", &save); line && s_saved_n < WIFI_SAVED_MAX;
-         line = strtok_r(NULL, "\n", &save)) {
-        char *bar = strchr(line, '|');
-        if (!bar) {
-            continue;
+    size_t sz = 0;
+    if (nvs_get_blob(h, WIFI_NVS_KEY, NULL, &sz) == ESP_OK &&
+        sz >= sizeof(wifi_saved_t) && sz <= sizeof(s_saved)) {
+        if (nvs_get_blob(h, WIFI_NVS_KEY, s_saved, &sz) == ESP_OK) {
+            s_saved_n = (int)(sz / sizeof(wifi_saved_t));
+            if (s_saved_n > WIFI_SAVED_MAX) {
+                s_saved_n = WIFI_SAVED_MAX;
+            }
         }
-        *bar = '\0';
-        if (!line[0]) {
-            continue;
+    }
+    nvs_close(h);
+    /* 옛 항목이나 빈 칸은 버린다. */
+    int n = 0;
+    for (int i = 0; i < s_saved_n; ++i) {
+        s_saved[i].ssid[sizeof(s_saved[0].ssid) - 1] = '\0';
+        s_saved[i].pass[sizeof(s_saved[0].pass) - 1] = '\0';
+        if (s_saved[i].ssid[0]) {
+            if (n != i) {
+                s_saved[n] = s_saved[i];
+            }
+            ++n;
         }
-        snprintf(s_saved[s_saved_n].ssid, sizeof(s_saved[0].ssid), "%s", line);
-        snprintf(s_saved[s_saved_n].pass, sizeof(s_saved[0].pass), "%s", bar + 1);
-        ++s_saved_n;
+    }
+    s_saved_n = n;
+    for (int i = s_saved_n; i < WIFI_SAVED_MAX; ++i) {
+        memset(&s_saved[i], 0, sizeof(s_saved[i]));
     }
 }
 
 static void saved_store(void)
 {
-    char buf[700];
-    size_t o = 0;
-    for (int i = 0; i < s_saved_n && o < sizeof(buf) - 100; ++i) {
-        int n = snprintf(buf + o, sizeof(buf) - o, "%s|%s\n", s_saved[i].ssid,
-                         s_saved[i].pass);
-        if (n <= 0) {
-            break;
-        }
-        o += (size_t)n;
+    nvs_handle_t h;
+    if (nvs_open(WIFI_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
     }
-    if (flashfs_ready()) {
-        flashfs_write_file(WIFI_SAVED_FILE, buf, o, false);
+    size_t sz = sizeof(wifi_saved_t) * (size_t)s_saved_n;
+    if (sz == 0) {
+        nvs_erase_key(h, WIFI_NVS_KEY);
+    } else {
+        nvs_set_blob(h, WIFI_NVS_KEY, s_saved, sz);
     }
+    nvs_commit(h);
+    nvs_close(h);
 }
 
 int wifi_saved_count(void)

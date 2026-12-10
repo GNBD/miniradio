@@ -44,9 +44,10 @@ static const char *TAG = "addons";
 
 #define ADDON_DIR   "addons"
 #define TRUST_FILE  "addons/.trust"
-/* Lua 힙은 PSRAM 을 쓰므로 C 스택은 12 KB 로 충분하다.
-   24 KB 로 두면 내부 DRAM 이 조각나 E_MEM: task 가 났다. */
-#define STACK_BYTES (12 * 1024)
+/* Lua 태스크 스택은 PSRAM 에서 잡는다(24 KB). 내부 RAM 이 Wi-Fi/BLE 로
+   줄어들 때 12→8→6 KB 로 줄여 쓰던 예전 방식은 6 KB 스택에서 Lua 파서가
+   넘어 바로 리셋되는 원인이었다. PSRAM 스택은 넉넉하고 내부 RAM 을 쓰지 않는다. */
+#define ADDON_STACK_BYTES (24 * 1024)
 
 static bool s_unknown;
 static bool s_root;
@@ -616,7 +617,7 @@ done:
     ESP_LOGI(TAG, "add-on finished (heap %u, psram %u)",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 /* /flash 기준 상대 경로의 .lua 를 실행형 애드온으로 실행한다. */
@@ -662,32 +663,34 @@ bool addons_run_path(const char *path)
 
     s_app_exit = false;
     s_app_done = false;
-    s_app_active = true;
     addons_loading_screen("ADD-ON LOADING...");
     addons_enter_exclusive(wifi);
+    /* Wi-Fi/BLE 를 내린 직후에는 드라이버 태스크가 아직 정리 중이다.
+       같은 순간에 Lua 태스크를 띄우면 스택·힙 경쟁으로 바로 튕기므로
+       한 박자 쉬어 준다. */
+    vTaskDelay(pdMS_TO_TICKS(30));
+    ESP_LOGI(TAG, "enter add-on %s (wifi %d, heap %u, psram %u)", path,
+             (int)wifi, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
-    /* 내부 RAM 이 Wi-Fi/BLE 로 줄면 12KB 연속 스택이 안 잡힌다.
-       Lua 힙은 PSRAM 이라 C 스택은 얕아도 되므로 단계적으로 줄여 재시도. */
+    /* 태스크 스택(24 KB)과 TCB 를 PSRAM 에서 잡는다. 끝나면
+       vTaskDeleteWithCaps() 가 둘 다 반납하므로 내부 RAM 은 건드리지 않는다.
+       우선순위는 UI 메인 루프(1)와 같게 둔다: 높이면 화면/입력 처리가 밀린다. */
+    s_app_active = true;
     TaskHandle_t th = NULL;
-    static const uint32_t kStack[] = { STACK_BYTES, 8 * 1024, 6 * 1024 };
-    BaseType_t rc = pdFAIL;
-    for (size_t k = 0; k < sizeof(kStack) / sizeof(kStack[0]); ++k) {
-        rc = xTaskCreatePinnedToCore(app_task, "addon_app", kStack[k], job, 2,
-                                     &th, 1);
-        if (rc == pdPASS) {
-            break;
-        }
-    }
+    BaseType_t rc = xTaskCreateWithCaps(app_task, "addon_app",
+                                        ADDON_STACK_BYTES, job, 1, &th,
+                                        MALLOC_CAP_SPIRAM);
     if (rc != pdPASS) {
         s_app_active = false;
         heap_caps_free(job);
         addons_restore_system();
-        snprintf(s_err, sizeof(s_err), "E_MEM: task (int %u B)",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        snprintf(s_err, sizeof(s_err), "E_MEM: task (psram %u B)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return false;
     }
-    ESP_LOGI(TAG, "add-on start %s (wifi %d, heap %u, psram %u)", path,
-             (int)wifi, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+    ESP_LOGI(TAG, "add-on start %s (heap %u, psram %u)", path,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     /* 웹/콘솔에서도 실행되므로 애드온이 화면을 소유하도록 상태를 바꾼다. */
     s_hmi = HMI_LUA;

@@ -25,7 +25,9 @@ static const menu_entry_t s_set[] = {
     { ST_EIBI,       "EIBI",       1 },
     { ST_QUICKSET,   "QUICK SET",  1 },
     { ST_SIGDBG,     "SIG spd",    1 },
-    { ST_SIGVIEW,    "BOTTOM",     1 },
+    /* 하단 밴드맵 스타일(BAND MAP) 전환 항목은 메뉴에서 숨긴다. 라디오 화면과
+       렌더 코드(ui_dx.c bottom_band_map, s_sig_view)는 그대로 남겨 둔다. */
+    /* { ST_SIGVIEW,    "BOTTOM",     1 }, */
     { ST_MOD_A,      "MOD A",      0 },
     { ST_MOD_B,      "MOD B",      0 },
     { ST_MOD_C,      "MOD C",      0 },

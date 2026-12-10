@@ -196,7 +196,7 @@ void ui_draw_weather(const ui_state_t *s, int state, int page,
                      const char *feels, const char *humidity, const char *wind,
                      const wx_hour_t *hours, int nh,
                      const wx_day_t *days, int nd,
-                     int frame, bool cached);
+                     int frame, bool cached, const char *reason);
 void ui_draw_spectrum(const ui_state_t *s, const char *band, uint32_t min_hz,
                       uint32_t max_hz, const uint8_t *rssi,
                       const uint8_t *snr, int count, int index, int cursor,

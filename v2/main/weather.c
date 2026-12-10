@@ -35,6 +35,9 @@ static uint32_t      s_wx_ms;
 static uint32_t      s_wx_gen;
 static bool          s_wx_cached;
 
+/* 마지막 요청이 왜 실패했는지 (화면 표시용 짧은 사유). */
+static char          s_wx_why[24];
+
 static char  s_place[40] = "POHANG";
 static float s_lat = 36.0704f;
 static float s_lon = 129.3348f;
@@ -231,40 +234,79 @@ static void wx_bridge_cb(const uint8_t *data, int len, void *ctx)
     }
 }
 
-/* BLE 브리지가 있으면 그쪽, 아니면 STA 로 직접 GET. */
+/* STA 로 직접 GET. 실패하면 s_wx_why 에 짧은 사유를 남긴다. */
+static int wx_sta_get(const char *url, char *buf, int cap)
+{
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 12000,
+        .buffer_size = 1024,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        snprintf(s_wx_why, sizeof(s_wx_why), "bad url");
+        return 0;
+    }
+    int len = 0;
+    esp_err_t err = esp_http_client_open(c, 0);
+    if (err != ESP_OK) {
+        snprintf(s_wx_why, sizeof(s_wx_why), "tls/conn");
+        ESP_LOGW(TAG, "open %s failed (%d)", url, (int)err);
+        esp_http_client_cleanup(c);
+        return 0;
+    }
+    int hdr = esp_http_client_fetch_headers(c);
+    int status = esp_http_client_get_status_code(c);
+    if (hdr < 0) {
+        snprintf(s_wx_why, sizeof(s_wx_why), "header");
+    } else if (status != 200) {
+        snprintf(s_wx_why, sizeof(s_wx_why), "http %d", status);
+    } else {
+        int n = 0;
+        while (len < cap - 1 &&
+               (n = esp_http_client_read(c, buf + len, cap - 1 - len)) > 0) {
+            len += n;
+        }
+        if (len <= 0) {
+            snprintf(s_wx_why, sizeof(s_wx_why), "no body");
+        }
+    }
+    ESP_LOGI(TAG, "GET %s -> %d, %d bytes", url, status, len);
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    return len;
+}
+
+/* BLE 브리지가 있으면 그쪽, 아니면 STA 로 직접 GET.
+   HTTPS 가 막히면(TLS 메모리/인증서) 같은 요청을 http 로 한 번 더 한다:
+   Open-Meteo 는 https/http 두 주소 모두 같은 JSON 을 준다. */
 static int wx_get(const char *url, char *buf, int cap)
 {
     int len = 0;
+    s_wx_why[0] = '\0';
     if (net_bridge_available()) {
         wx_acc_t acc = { buf, cap, 0 };
         int got = net_bridge_fetch(url, wx_bridge_cb, &acc, 15000);
         if (got > 0) {
             len = acc.len;
+        } else {
+            snprintf(s_wx_why, sizeof(s_wx_why), "bridge");
         }
     } else if (s_sta_connected && (s_wifi_mode == 2 || s_wifi_mode == 3)) {
-        esp_http_client_config_t cfg = {
-            .url = url,
-            .timeout_ms = 10000,
-            .buffer_size = 1024,
-            .crt_bundle_attach = esp_crt_bundle_attach,
-        };
-        esp_http_client_handle_t c = esp_http_client_init(&cfg);
-        if (c) {
-            if (esp_http_client_open(c, 0) == ESP_OK) {
-                int hdr = esp_http_client_fetch_headers(c);
-                int status = esp_http_client_get_status_code(c);
-                if (hdr >= 0 && status == 200) {
-                    int n = 0;
-                    while (len < cap - 1 &&
-                           (n = esp_http_client_read(c, buf + len,
-                                                     cap - 1 - len)) > 0) {
-                        len += n;
-                    }
-                }
-                esp_http_client_close(c);
+        len = wx_sta_get(url, buf, cap);
+        if (len <= 0 && strncmp(url, "https://", 8) == 0) {
+            char alt[320];
+            snprintf(alt, sizeof(alt), "http://%s", url + 8);
+            int n2 = wx_sta_get(alt, buf, cap);
+            if (n2 > 0) {
+                ESP_LOGW(TAG, "https failed (%s), used http", s_wx_why);
+                len = n2;
+                snprintf(s_wx_why, sizeof(s_wx_why), "http");
             }
-            esp_http_client_cleanup(c);
         }
+    } else {
+        snprintf(s_wx_why, sizeof(s_wx_why), "Wi-Fi off");
     }
     if (len > 0) {
         buf[len] = '\0';
@@ -485,7 +527,6 @@ static void weather_task(void *arg)
     bool ok = false;
     if (buf) {
         int got = wx_get(url, buf, WX_BUF);
-        ESP_LOGI(TAG, "open-meteo %d bytes", got);
         if (got > 0) {
             parse_forecast(buf);
             if (s_temp[0]) {
@@ -493,9 +534,16 @@ static void weather_task(void *arg)
                 if (flashfs_ready()) {
                     flashfs_write_file("weather.json", buf, (size_t)got, false);
                 }
+            } else {
+                snprintf(s_wx_why, sizeof(s_wx_why), "bad json");
+                ESP_LOGW(TAG, "open-meteo %d bytes, parse failed", got);
             }
+        } else {
+            ESP_LOGW(TAG, "open-meteo failed: %s", s_wx_why);
         }
         heap_caps_free(buf);
+    } else {
+        snprintf(s_wx_why, sizeof(s_wx_why), "no memory");
     }
 
     if (!ok && flashfs_ready()) {
@@ -541,6 +589,7 @@ static void weather_start(bool force)
     }
     s_wx_state = 0;
     s_wx_cached = false;
+    s_wx_why[0] = '\0';
     s_wx_running = true;
     ++s_wx_gen;
     uint32_t gen = s_wx_gen;
@@ -548,6 +597,7 @@ static void weather_start(bool force)
                     (void *)(uintptr_t)gen, 4, NULL) != pdPASS) {
         s_wx_running = false;
         s_wx_state = 2;
+        snprintf(s_wx_why, sizeof(s_wx_why), "no memory");
     }
 }
 
@@ -559,7 +609,7 @@ void weather_redraw(void)
     }
     ui_draw_weather(&s_ui, s_wx_state, s_page, label, s_temp, s_cond, s_feels,
                     s_hum, s_wind, s_hours, s_nh, s_days, s_nd, s_frame,
-                    s_wx_cached);
+                    s_wx_cached, s_wx_why);
 }
 
 void weather_open(void)
