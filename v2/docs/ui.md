@@ -33,8 +33,8 @@ the top right:
 
 | Page | Tiles |
 |---|---|
-| 1 | Radio, Tune, Audio, Display, Network, BT, Presets, Tools, System, Decode |
-| 2 | Clock, Weather |
+| 1 | Radio, Tune, Audio, Display, Network, BT, Presets, Tools, System, Clock |
+| 2 | Weather, Files, Add-ons |
 
 Short press opens a category (ease-out slide), long press returns to the radio
 screen.
@@ -58,7 +58,6 @@ SSB, AVC/SM/line filter only in AM, ATS/RDS only in FM).
 | Presets | Store station, Favorites >, ATS list > |
 | Tools | EiBi >, Splash >, About > |
 | System | Battery, CPU, Time >, UTC offset, Unit, Language >, Power save |
-| Decode | Decoder >, Decode Settings > |
 | Clock / Weather | launch the app |
 
 `>` rows open the matching screen (Wi-Fi access point list, time set,
@@ -93,7 +92,11 @@ the current row outlined in the accent colour. Short press tunes, long press
 stores/deletes on Favorites, long press deletes on the ATS list, and the
 `BACK` row returns to the radio.
 
-## Decoder screen
+## Decoder screen (menu entry hidden)
+
+The decoder screens are built but their menu entry is commented out
+(`[미완성]` in `main/ui/ui_shell.c`). What follows describes the screens as they
+are in the sources.
 
 A decoder takes the whole screen: one header line keeps the frequency with
 the mode and GPIO, and everything below it is the decoder.
@@ -142,8 +145,8 @@ grid and every return path goes back into it.
 
 | Tile / row | What it does |
 |---|---|
-| Files (tile) | `/flash` manager: list folders/files, `..`, run a `.lua`, new folder and rename through the 4x10 keypad, delete with a confirm sheet |
-| Add-ons (tile) | Lua add-on list (`APP` / `ON-OFF` for background services) plus the `Unknown sources` and `Root` toggles |
+| Files (tile) | `/flash` manager: list folders/files, `..`, new folder and rename through the 4x10 keypad, delete with a confirm sheet. Tapping a `.lua` opens a three-way sheet — `Run` / `Language pack` / `Back` |
+| Add-ons (tile) | Add-on Settings only: `Unknown sources` and `Root`. Add-ons are started from Files (§ `.lua` sheet) |
 | System ▸ Language | 5x2 flag picker: built-in English/Korean and any `/flash/lang/*.lua` pack; picking one applies it, returns to the menu and shows the language name in a toast |
 
 Theme list is `Light`, `Dark`, `White`, `Black`, `Green`, `Blue`, `Amber`,
@@ -151,7 +154,7 @@ Theme list is `Light`, `Dark`, `White`, `Black`, `Green`, `Blue`, `Amber`,
 7..9; anything else falls back to Light). The first-boot setup wizard runs
 seven steps (1/7 welcome, 2/7 language flag grid, 3/7 time zone, 4/7 Wi-Fi,
 5/7 frequency unit, 6/7 theme, 7/7 battery display) and the settings grid has
-two tiles pages, the second one Clock, Weather, Files and Add-ons.
+two tile pages, the second one Weather, Files and Add-ons.
 
 AFC state sits in the bottom-right corner of the frequency card: green dot
 when the chip reports AFC locked, red while AFC is still pulling, and a small
@@ -187,9 +190,10 @@ place.
 * Language screen flags are 24x16 pixel-art bitmaps: one character per pixel,
   mapped to an RGB565 colour and plotted 1:1 with no scaling or smoothing.
   `tools/gen-flags.py` regenerates `main/ui/ui_flags.h`.
-* The Decode category opens the same 5x2 tile grid as the main menu, with
-  `CW`, `RTTY`, `FT4`, `FT8`, `SSTV` and `Decode Settings`. Its 24x24 dot-art
-  icons come from `tools/gen-dx-icons.py` (`main/ui/ui_dx_icons.h`).
+* The decoder tile page (same 5x2 tile grid as the main menu, `CW`, `RTTY`,
+  `FT4`, `FT8`, `SSTV`, `Decode Settings`) is not reachable from the menu; its
+  sources and 24x24 dot-art icons (`tools/gen-dx-icons.py`,
+  `main/ui/ui_dx_icons.h`) stay in the tree.
 * Holding the encoder button shows the Back ring: a filled circle, a gold
   progress arc, a `<` chevron and a `BACK` label, drawn pixel by pixel with
   whole-number coordinates. The covered 52x52 area is saved before drawing and

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,10 @@ const char *lang_str(const char *key, const char *fallback);
 
 /* /flash/lang 폴더와 편집 가능한 ko.lua 예제를 만든다. */
 void lang_install_examples(void);
+
+/* /flash 의 .lua 를 언어팩으로 설치한다 (Files → 언어팩).
+   헤더의 -- @lang <code> 또는 파일 이름을 코드로 쓴다. */
+bool lang_install_file(const char *path, char *code_out, size_t n);
 
 #ifdef __cplusplus
 }

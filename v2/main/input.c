@@ -341,9 +341,9 @@ void on_encoder(int d)
         s_nav_ms = now;
         files_view_move(d);
         break;
-    case HMI_ADDONS:
+    case HMI_FILES_LUA:
         s_nav_ms = now;
-        addons_move(d);
+        files_lua_move(d);
         break;
     case HMI_ADDON_SET:
         s_nav_ms = now;
@@ -625,11 +625,11 @@ void on_button(bool long_press)
         files_view_back();
         return;
     }
-    if (s_hmi == HMI_ADDONS) {
+    if (s_hmi == HMI_FILES_LUA) {
         if (long_press) {
-            shell_return();
+            files_lua_back();
         } else {
-            addons_press();
+            files_lua_ok();
         }
         return;
     }
@@ -853,7 +853,7 @@ void on_button(bool long_press)
         break;
     case HMI_FILES:
     case HMI_FILES_CONFIRM:
-    case HMI_ADDONS:
+    case HMI_FILES_LUA:
     case HMI_ADDON_SET:
     case HMI_LANG:
     case HMI_LUA:

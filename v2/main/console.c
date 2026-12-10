@@ -170,11 +170,9 @@ static void exec_line(char *line)
            콘솔 태스크는 화면 소유자가 아니므로 메인 루프에 요청만 넣는다. */
         uint8_t scr = 0xFF;
         if (!arg) {
-            out("usage: mrscreen files|addons|lang|radio|menu\r\n");
+            out("usage: mrscreen files|lang|radio|menu\r\n");
         } else if (strcmp(arg, "files") == 0) {
             scr = UI_SCREEN_FILES;
-        } else if (strcmp(arg, "addons") == 0) {
-            scr = UI_SCREEN_ADDONS;
         } else if (strcmp(arg, "lang") == 0) {
             scr = UI_SCREEN_LANG;
         } else if (strcmp(arg, "radio") == 0) {

@@ -95,7 +95,6 @@ int ui_req_drain(void)
         case UI_REQ_OPEN_SCREEN:
             switch (r.arg) {
             case UI_SCREEN_FILES:  files_open(0); break;
-            case UI_SCREEN_ADDONS: addons_open(); break;
             case UI_SCREEN_LANG:   lang_open(); break;
             case UI_SCREEN_RADIO:  page_radio(); break;
             case UI_SCREEN_MENU:   page_menu(); break;

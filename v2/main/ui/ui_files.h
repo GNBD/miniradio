@@ -26,6 +26,13 @@ void files_view_draw(void);
 void files_view_move(int d);
 void files_view_back(void);
 
+/* .lua 선택 시트: 실행 / 언어팩 / 뒤로 */
+void files_lua_open(const char *path);
+void files_lua_move(int d);
+void files_lua_ok(void);
+void files_lua_back(void);
+void files_lua_redraw(void);
+
 #ifdef __cplusplus
 }
 #endif

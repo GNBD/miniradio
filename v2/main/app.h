@@ -42,6 +42,9 @@ extern "C" {
 #define TUNE_COALESCE_MS   15
 #define BFO_MAX_HZ         5000
 #define UI_THEME_CUSTOM    6
+/* FM 소프트 뮤트 최대 감쇠(dB). AN332 기본 16 dB 는 약신호를 너무 많이
+   깎아서 DX 수신에 불리하다. radio.c 의 RX 프로파일과 같은 값을 쓴다. */
+#define RADIO_FM_SOFTMUTE_DB 12
 
 enum {
     RM_BACK = 0,
@@ -97,8 +100,10 @@ typedef enum {
     HMI_EIBI_DL, HMI_EIBI_CONFIRM, HMI_EIBI_VIEW, HMI_SPLASH, HMI_ABOUT,
     HMI_BLE_RST_CONFIRM,
     HMI_CLOCK, HMI_WEATHER, HMI_SCAN, HMI_BRT,
-    HMI_FILES, HMI_FILES_CONFIRM, HMI_ADDONS, HMI_LANG, HMI_LUA,
-    HMI_DECODE_CFG, HMI_WIFI_SAVED, HMI_FILES_VIEW, HMI_ADDON_SET, HMI_DECODE_MENU
+    HMI_FILES, HMI_FILES_CONFIRM, HMI_LANG, HMI_LUA,
+    HMI_DECODE_CFG, HMI_WIFI_SAVED, HMI_FILES_VIEW, HMI_ADDON_SET, HMI_DECODE_MENU,
+    /* Files 에서 .lua 를 골랐을 때: 실행 / 언어팩 / 뒤로 */
+    HMI_FILES_LUA
 } hmi_t;
 
 /* 퀵 메뉴 동작 */

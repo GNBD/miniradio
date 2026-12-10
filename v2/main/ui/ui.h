@@ -241,6 +241,9 @@ void ui_draw_eibi_view(int cursor, int top, int total);
 void ui_draw_eibi_clock(void);
 void ui_draw_eibi_dl(int entries, int bytes, int dots);
 void ui_draw_confirm(const char *title, const char *msg, bool yes);
+/* 여러 선택지 시트 (위에서 아래로, count 2..4). */
+void ui_draw_choice(const char *title, const char *sub,
+                    const char *const *opts, int count, int cur);
 void ui_draw_about(const char *version, const char *idf, const char *build,
                    int page);
 

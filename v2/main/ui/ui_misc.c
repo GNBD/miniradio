@@ -18,6 +18,7 @@
 #include "ui_runtime.h"
 #include "eibi.h"
 #include "decode.h"
+#include "lang.h"
 #include "ui_int.h"
 #include "app.h"
 
@@ -330,6 +331,48 @@ void ui_draw_confirm(const char *title, const char *msg, bool yes)
         display_draw_text((int16_t)(x + 52), 102, opts[i], DISPLAY_FONT_SMALL,
                           cur ? 0xFFFF : UI_FG, cur ? UI_ACC : UI_CELL,
                           DISPLAY_DATUM_TC);
+    }
+
+    display_draw_text(UI_W / 2, UI_H - 12,
+                      "turn: select   press: ok   hold: back",
+                      DISPLAY_FONT_TINY, UI_MUTED, UI_BG, DISPLAY_DATUM_TC);
+}
+
+void ui_draw_choice(const char *title, const char *sub,
+                    const char *const *opts, int count, int cur)
+{
+    if (count < 1) {
+        return;
+    }
+    if (count > 4) {
+        count = 4;
+    }
+    display_fill_screen(UI_BG);
+
+    int h = 44 + count * 26;
+    int y0 = (UI_H - h) / 2 - 6;
+    panel(30, y0, 260, h, 18, UI_PANEL, UI_LINE);
+
+    display_draw_text(UI_W / 2, (int16_t)(y0 + 10), title ? title : "",
+                      DISPLAY_FONT_SMALL, UI_FG, UI_PANEL, DISPLAY_DATUM_TC);
+    if (sub && sub[0]) {
+        char buf[64];
+        fit_text(buf, sizeof(buf), sub, DISPLAY_FONT_TINY, 234);
+        display_draw_text(UI_W / 2, (int16_t)(y0 + 24), buf, DISPLAY_FONT_TINY,
+                          UI_MUTED, UI_PANEL, DISPLAY_DATUM_TC);
+    }
+
+    for (int i = 0; i < count; ++i) {
+        int y = y0 + 38 + i * 26;
+        bool on = (i == cur);
+        display_fill_round_rect(44, (int16_t)y, 232, 22, 10,
+                                on ? UI_ACC : UI_CELL);
+        if (!on) {
+            display_draw_round_rect(44, (int16_t)y, 232, 22, 10, UI_LINE);
+        }
+        display_draw_text(UI_W / 2, (int16_t)(y + 11), tr(opts[i]),
+                          DISPLAY_FONT_SMALL, on ? 0xFFFF : UI_FG,
+                          on ? UI_ACC : UI_CELL, DISPLAY_DATUM_TC);
     }
 
     display_draw_text(UI_W / 2, UI_H - 12,

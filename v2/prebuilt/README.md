@@ -6,9 +6,9 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,257,520 | `2d3e04683a3124025265d6d334c548a1af8ff98ed9c31bf04de897977d57af33` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,191,984 | `4a93393cf77bdeeee78a45be9d6edb1cf39ece43f4fa2ca26f4a2f3578c744e2` |
-| `bootloader.bin` | `0x0` | 22,496 | `e9b7b5be5d0a4cbb05de651efb49883e29ec8420281b90e5799c98812cd1a65f` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,336,416 | `af8cf23f37db082fcd7f8f5710f366d8c3308ab7c17613ce2a92628925341c40` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,270,880 | `c49a0f9d928801cbc4904b1e950d487da39839e177e9e193fbdf15ac230e57a0` |
+| `bootloader.bin` | `0x0` | 22,496 | `aded8edccb3bfc6b0657c0033e6562af16df40f37c22ada5138ee20b319ba555` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
 ## Flashing
@@ -36,20 +36,30 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 
 ## What is in this image
 
-* `/flash` LittleFS file manager (Settings ▸ Files): folders, `..`, run `.lua`,
-  open `.txt` in a paged viewer, new folder / rename with the 4x10 keypad,
-  delete with a confirm sheet.
-* Lua 5.4.7 add-on engine (Settings ▸ Add-ons): `-- @type app|background`,
-  `@name`, `@interval`, up to four background services, `Unknown sources` +
-  `Root` permissions, three built-in examples (`signal.lua`, `morse.lua`,
-  `watch.lua`) and a CRC trust list in `/flash/addons/.trust`.
+* `/flash` LittleFS file manager (Settings ▸ Files): folders, `..`, `.txt` in a
+  paged viewer, new folder / rename with the 4x10 keypad, delete with a confirm
+  sheet, and `.lua` in a three-way sheet — **Run / Language pack / Back**
+  (no install step).
+* Lua 5.4.7 add-on engine: execution-only apps (`-- @name`, optional `-- @wifi`),
+  started straight from Files, running in an exclusive mode (decoder, BLE,
+  Wi-Fi and stream audio stopped; Wi-Fi only when `-- @wifi` is declared or
+  `mr.wifi_on()` is called). Nothing of the engine (Lua state, task stack,
+  script buffer) is resident while no add-on runs — about 350 bytes of plain
+  flags/queues in total. `Unknown sources` + `Root` live under
+  Settings ▸ Add-ons ▸ Add-on Settings; three built-in examples
+  (`signal.lua`, `morse.lua`, `waterfall.lua`) and a CRC trust list in
+  `/flash/addons/.trust`. `mr.input_text()` opens the firmware's own 4x10
+  QWERTY keypad (lower/upper, symbols, DEL, SPC, OK, hold = cancel).
 * `/flash` console on USB-Serial/JTAG: `mrput`, `mrls`, `mrdel`, `mrscreen`.
 * Language packs in `/flash/lang` (English default, Korean when selected) with
   a 5x2 flag picker and a 16x16 Hangul bitmap font; the boot progress line
-  follows the `boot.loading` key.
-* Decoder: full-screen CW/RTTY text and SSTV image, a `Decode Settings` page
-  (GPIO 11..14, mode, `Auto Wi-Fi Off`, auto-save) and `Save now`, which writes
-  `/flash/decode/cw-*.txt`, `rtty-*.txt` or `sstv-*.png`.
+  follows the `boot.loading` key. A `.lua` picked in Files can be installed as
+  a pack (`Language pack`).
+* Receive profile applied per mode on power-up: FM soft-mute attenuation
+  16→12 dB, FM soft-mute SNR threshold 4→3 dB, AM/SSB soft-mute SNR threshold
+  8→4 dB (old → new values logged as `rx fm FM_SM_ATTN 0x1302 ...`).
+* Decoder sources and screens are kept but their menu entry is hidden
+  (`[미완성]` markers in `ui/ui_shell.c`).
 * Wi-Fi: five-segment mode row (`OFF AP STA SAVED SCAN`), scanned and saved
   networks in the list area, 15 s background rescan in STA, automatic connect
   to a saved SSID, and a `SAVED` list with delete. Saved networks live in
@@ -66,9 +76,9 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
   CPU, uptime, battery, Wi-Fi IP). ATS stores up to 99 stations. FM Hi-Cut
   (Off, 2/4/6/7/9/11 kHz) is in Audio.
 * Main screen: symmetric Bluetooth rune in the tile and the status bar
-  (red/green link state), AFC badge on the frequency card (green lock, red
-  pulling, `AFC No` when the mode has no AFC), and the volume slider overlay
-  opened from the VOL tile.
+  (red/green link state), Wi-Fi signal bars in battery green (`UI_OK`), AFC
+  badge on the frequency card (green lock, red pulling, `AFC No` when the mode
+  has no AFC), and the volume slider overlay opened from the VOL tile.
 * Remote (BLE/web) changes no longer jump screens: values refresh in place.
 
 ## UI in this build
@@ -83,6 +93,7 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 * volume and brightness share one top horizontal level pill
 * 11-frame ease-out menu slide (Display > Animations switches it off)
 * decoder overlay under the frequency card (CW / RTTY text, SSTV image area)
+  — kept in the sources, menu entry commented out
 * card list Favorites / ATS list, card Splash / About pages
 * the old app grid / MORE list and the old settings list are gone; every
   screen is reached from the 5x2 grid and returns to it

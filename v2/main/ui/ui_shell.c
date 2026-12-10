@@ -68,7 +68,7 @@ enum {
     PG_WIFI = 0, PG_TIME, PG_FAV, PG_ATS, PG_EIBI, PG_SPLASH,
     PG_ABOUT, PG_DECODE, PG_CLOCK, PG_WEATHER, PG_BLERST,
     PG_FILES, PG_FILES_NEW, PG_FILES_REN, PG_FILES_DEL,
-    PG_ADDONS, PG_ADDON_SET, PG_LANG, PG_DECODE_CFG,
+    PG_ADDON_SET, PG_LANG, PG_DECODE_CFG,
 };
 
 typedef struct {
@@ -156,7 +156,8 @@ static const sh_entry_t R_FILES[] = {
 };
 
 static const sh_entry_t R_ADDONS[] = {
-    ITEM("Add-ons", "Installed Lua apps", SH_PAGE, PG_ADDONS),
+    /* 실행형 애드온은 Files 에서 .lua 를 골라 바로 실행한다.
+       여기에는 실행 정책 설정만 둔다. */
     ITEM("Add-on Settings", "Unknown sources and Root", SH_PAGE, PG_ADDON_SET),
 };
 
@@ -175,10 +176,18 @@ static const sh_entry_t R_SYSTEM[] = {
     ITEM("Power save", "Lower clock and light", SH_TGL, TG_PSAVE),
 };
 
+/* [미완성] 디코더(CW/RTTY/PSK31/SSTV/FT8/FT4/WSPR/JS8/Olivia)는 아직
+ * 완성되지 않았다. 소스와 화면은 그대로 두고 메뉴 진입 경로만 숨긴다.
+ * 다시 열 때는 아래 두 곳의 주석을 풀면 된다:
+ *   - 이 표(R_DECODE)와 s_cats 의 Decode 타일
+ *   - shell_press() 의 디코더 타일 분기
+ */
+#if 0   /* [미완성] decoder entry */
 static const sh_entry_t R_DECODE[] = {
     ITEM("Decoder",   "CW / RTTY / SSTV", SH_PAGE, PG_DECODE),
     ITEM("Decode Settings", "Input, save and Wi-Fi", SH_PAGE, PG_DECODE_CFG),
 };
+#endif  /* [미완성] */
 
 static const sh_entry_t R_CLOCK[] = {
     ITEM("Clock",     "Large clock display", SH_PAGE, PG_CLOCK),
@@ -194,6 +203,8 @@ static const sh_entry_t R_WEATHER[] = {
 enum { DX_TILE_CW = 0, DX_TILE_RTTY, DX_TILE_PSK31, DX_TILE_SSTV,
        DX_TILE_FT8, DX_TILE_FT4, DX_TILE_WSPR, DX_TILE_JS8, DX_TILE_OLIVIA,
        DX_TILE_CFG, DX_TILE_COUNT };
+/* [미완성] 디코더 타일 페이지 인덱스 — Decode 카테고리를 숨기면서
+   진입할 수 없는 경로가 되었다. */
 #define CAT_DECODE 9
 
 typedef struct {
@@ -229,7 +240,8 @@ static const sh_cat_t s_cats[] = {
     CAT("Presets", 6, R_PRESET),
     CAT("Tools",   7, R_TOOLS),
     CAT("System",  8, R_SYSTEM),
-    CAT("Decode",  9, R_DECODE),
+    /* [미완성] Decode 타일 — 소스는 유지하고 메뉴에서만 숨긴다.
+       CAT("Decode",  9, R_DECODE), */
     CAT("Clock",  10, R_CLOCK),
     CAT("Weather", 11, R_WEATHER),
     CAT("Files",  14, R_FILES),
@@ -968,8 +980,10 @@ static void shell_page_open(int page)
     case PG_EIBI:    open_eibi_app(); break;
     case PG_SPLASH:  open_splash_app(); break;
     case PG_ABOUT:   open_about(); break;
+    /* [미완성] 디코더 진입 차단: 화면/소스는 그대로 두고 메뉴에서만 숨김
     case PG_DECODE:  app_open_decode(); break;
     case PG_DECODE_CFG: decode_cfg_open(); break;
+    */
     case PG_CLOCK:   app_open_clock(); break;
     case PG_WEATHER: app_open_weather(); break;
     case PG_BLERST:  open_ble_rst_confirm(); break;
@@ -977,7 +991,6 @@ static void shell_page_open(int page)
     case PG_FILES_NEW: files_open_keypad(0); break;
     case PG_FILES_REN: files_open(1); break;
     case PG_FILES_DEL: files_open(2); break;
-    case PG_ADDONS:  addons_open(); break;
     case PG_ADDON_SET: addons_settings_open(); break;
     case PG_LANG:    lang_open(); break;
     default: break;
@@ -1038,7 +1051,6 @@ static void entry_activate(const sh_entry_t *e)
             break;
         case TG_UNKNOWN:
             addons_set_unknown_sources(!addons_unknown_sources());
-            addons_bg_tick(now_ms() + 5000);
             break;
         case TG_ROOT:
             addons_set_root(!addons_root());
@@ -1078,6 +1090,7 @@ void shell_press(bool long_press)
         return;
     }
     if (s_level == 2) {
+        /* [미완성] 디코더 타일 선택 (현재는 진입 경로 없음) */
         int idx = s_dgrid_cur;
         anim_cancel();
         if (idx == DX_TILE_CFG) {
@@ -1089,6 +1102,8 @@ void shell_press(bool long_press)
     }
     if (s_level == 0) {
         s_cat = s_grid_cur;
+        /* [미완성] 디코더 타일 페이지 — 카테고리가 숨겨져 있어 지금은
+           진입할 수 없다. 다시 열 때 살린다.
         if (s_cat == CAT_DECODE) {
             s_level = 2;
             s_dgrid_cur = 0;
@@ -1100,6 +1115,8 @@ void shell_press(bool long_press)
             }
             return;
         }
+        */
+        (void)CAT_DECODE;
         int n = cat_visible_count(s_cat);
         s_cur = 0;
         s_level = 1;

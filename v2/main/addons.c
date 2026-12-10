@@ -3,7 +3,15 @@
  * Copyright (c) miniradio Contributors
  * Copyright (c) 2026 GNBD
  *
- * Add-on manager: /flash/addons.
+ * Add-on loader: /flash 어디에 있든 .lua 하나를 실행형 앱으로 실행한다.
+ *
+ *  - 실행형(app)만 지원한다. 백그라운드 상주 애드온은 없다.
+ *  - 실행 중이 아닐 때 이 모듈이 점유하는 RAM 은 상태 변수 몇 바이트뿐이다
+ *    (Lua VM/태스크 스택/스크립트 버퍼는 실행 시에만 할당하고 전부 해제).
+ *  - 실행하는 동안에는 독점 모드로 들어간다: 디코더/BLE/Wi-Fi 를 멈추고
+ *    (스크립트가 -- @wifi 를 선언했으면 Wi-Fi 만 허용) 애드온만 단독 실행.
+ *  - 종료하면(짧게: 스크립트 종료, 길게: 강제 종료) 자원을 회수하고
+ *    메인 라디오 화면으로 돌아간다.
  */
 #include <stdio.h>
 #include <string.h>
@@ -30,24 +38,18 @@
 #include "ui_queue.h"
 #include "audio_stream.h"
 #include "ble.h"
-#include "decode.h"
 #include "wifi.h"
 
 static const char *TAG = "addons";
 
 #define ADDON_DIR   "addons"
 #define TRUST_FILE  "addons/.trust"
-#define ENABLE_FILE "addons/.enabled"
 /* Lua 힙은 PSRAM 을 쓰므로 C 스택은 12 KB 로 충분하다.
    24 KB 로 두면 내부 DRAM 이 조각나 E_MEM: task 가 났다. */
 #define STACK_BYTES (12 * 1024)
 
-static void addons_bg_sync(void);
-
 static bool s_unknown;
 static bool s_root;
-static char s_en[2 * ADDON_MAX_BG][40];
-static int  s_en_n;
 static volatile bool s_app_active;
 static volatile bool s_app_exit;
 static volatile bool s_app_done;
@@ -57,78 +59,13 @@ static int s_input_q[16];
 static int s_input_head;
 static int s_input_tail;
 
-typedef struct {
-    bool busy;
-    volatile bool stop;
-    TaskHandle_t task;
-    char file[40];
-    uint32_t interval;
-} bg_slot_t;
-
-static bg_slot_t s_bg[ADDON_MAX_BG];
-
-/* 애드온 앱 독점 모드: 백그라운드/디코더/웹/BT 를 잠시 끄고 애드온만 돌린다.
-   애드온이 네트워크/BT/라디오를 필요로 하면 Lua API 로 다시 켠다. */
+/* 독점 모드에서 복원할 시스템 상태 (애드온 실행 중에만 의미가 있다) */
 static uint8_t s_prev_wifi;
 static bool    s_prev_ble;
-static bool    s_prev_decode;
-
-static void addons_restrict_bg(void)
-{
-    s_prev_wifi = s_wifi_mode;
-    s_prev_ble = s_ble_on;
-    s_prev_decode = decode_running();
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        s_bg[i].stop = true;
-    }
-    if (s_prev_decode) {
-        decode_stop();
-    }
-    if (s_prev_ble) {
-        ble_set_enabled(false);
-    }
-    if (s_prev_wifi) {
-        wifi_off();
-    }
-    /* 메인 태스크에서만 호출된다(웹/콘솔 실행은 UI 큐로 위임). 그래서
-       여기서 WiFi/웹을 꺼도 httpd 자기정지 데드락이 없다. */
-}
-
-void addons_restore_bg(void)
-{
-    if (s_prev_ble) {
-        ble_set_enabled(true);
-    }
-    if (s_prev_wifi == 1 || s_prev_wifi == 3) {
-        wifi_start_ap();
-    } else if (s_prev_wifi == 2) {
-        wifi_sta_connect();
-    }
-    if (s_prev_decode) {
-        decode_start();
-    }
-    addons_bg_tick(now_ms() + 5000);
-}
-
-/* 전환 중 최소 로딩 화면 */
-void addons_loading_screen(const char *msg)
-{
-    if (!display_owner_is_current()) {
-        return;
-    }
-    display_fill_screen(UI_BG);
-    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2 - 16),
-                      "MINI RADIO", DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
-                      DISPLAY_DATUM_TC);
-    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2),
-                      msg ? msg : "LOADING...", DISPLAY_FONT_SMALL, UI_FG,
-                      UI_BG, DISPLAY_DATUM_TC);
-    display_flush();
-}
 
 /* ------------------------------------------------------------- 예제 */
 
-static const char *EX_SIGNAL =
+static const char EX_SIGNAL[] =
     "-- @type app\n"
     "-- @name Signal meter\n"
     "-- Turn: nothing. Click: next band. Long: close.\n"
@@ -167,7 +104,7 @@ static const char *EX_SIGNAL =
     "  end\n"
     "end\n";
 
-static const char *EX_MORSE =
+static const char EX_MORSE[] =
     "-- @type app\n"
     "-- @name Morse beacon\n"
     "-- CQ CQ CQ in 15 WPM, drawn as light flashes.\n"
@@ -205,21 +142,7 @@ static const char *EX_MORSE =
     "  end\n"
     "end\n";
 
-static const char *EX_WATCH =
-    "-- @type background\n"
-    "-- @name Band watch\n"
-    "-- @interval 500\n"
-    "local last = nil\n"
-    "function on_tick()\n"
-    "  local rssi = mr.get_rssi()\n"
-    "  if last and math.abs(rssi - last) >= 6 then\n"
-    "    mr.toast(\"signal \" .. rssi .. \" dBuV\")\n"
-    "    mr.log(string.format(\"%d Hz rssi %d\", mr.get_freq(), rssi))\n"
-    "  end\n"
-    "  last = rssi\n"
-    "end\n";
-
-static const char *EX_WATERFALL =
+static const char EX_WATERFALL[] =
     "-- @type app\n"
     "-- @name Waterfall\n"
     "-- RSSI 기반 신호 히스토리 워터폴 (오른쪽으로 한 열씩)\n"
@@ -265,6 +188,17 @@ static const char *EX_WATERFALL =
     "    mr.sleep(70)\n"
     "  end\n"
     "end\n";
+
+/* 예제 이름 → 본문. 실행형(app) 세 개만 둔다. */
+static const struct {
+    const char *name;
+    const char *src;
+} s_examples[] = {
+    { "signal.lua",    EX_SIGNAL    },
+    { "morse.lua",     EX_MORSE     },
+    { "waterfall.lua", EX_WATERFALL },
+};
+#define EXAMPLE_COUNT ((int)(sizeof(s_examples) / sizeof(s_examples[0])))
 
 /* ------------------------------------------------------------- NVS */
 static void pref_load(void)
@@ -314,7 +248,7 @@ void addons_set_root(bool on)
     pref_save("root", on);
 }
 
-/* ------------------------------------------------------------- 설치 */
+/* ------------------------------------------------------------- trust */
 
 static uint32_t crc_of_file(const char *file)
 {
@@ -335,13 +269,12 @@ static uint32_t crc_of_file(const char *file)
 
 static void write_trust(void)
 {
-    static const char *names[] = {"signal.lua", "morse.lua", "watch.lua",
-                                  "waterfall.lua"};
     char buf[320];
     size_t o = 0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < EXAMPLE_COUNT; ++i) {
         o += (size_t)snprintf(buf + o, sizeof(buf) - o, "%08x %s\n",
-                              (unsigned)crc_of_file(names[i]), names[i]);
+                              (unsigned)crc_of_file(s_examples[i].name),
+                              s_examples[i].name);
     }
     flashfs_write_file(TRUST_FILE, buf, o, false);
 }
@@ -381,189 +314,19 @@ static bool trust_has(const char *file, uint32_t crc)
 static void install_examples(void)
 {
     flashfs_mkdir(ADDON_DIR);
-    struct {
-        const char *name;
-        const char *src;
-    } ex[4] = {
-        {"signal.lua", EX_SIGNAL},
-        {"morse.lua", EX_MORSE},
-        {"watch.lua", EX_WATCH},
-        {"waterfall.lua", EX_WATERFALL},
-    };
     bool added = false;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < EXAMPLE_COUNT; ++i) {
         char path[64];
-        snprintf(path, sizeof(path), "%s/%s", ADDON_DIR, ex[i].name);
+        snprintf(path, sizeof(path), "%s/%s", ADDON_DIR, s_examples[i].name);
         if (flashfs_size(path) < 0) {
-            flashfs_write_file(path, ex[i].src, strlen(ex[i].src), false);
+            flashfs_write_file(path, s_examples[i].src,
+                               strlen(s_examples[i].src), false);
             added = true;
         }
     }
     if (added || flashfs_size(TRUST_FILE) < 0) {
         write_trust();
     }
-}
-
-/* ------------------------------------------------------------- 스캔 */
-
-/* 파일 앞부분에서 헤더를 읽고 <name> 을 돌려준다 */
-static void parse_header(const char *src, size_t len, addon_info_t *info)
-{
-    info->type = 0;
-    info->interval = 250;
-    char line[96];
-    size_t i = 0;
-    bool has_tick = strstr(src, "function on_tick") != NULL;
-    while (i < len) {
-        size_t j = i;
-        while (j < len && src[j] != '\n' && (j - i) < sizeof(line) - 1) {
-            ++j;
-        }
-        size_t n = j - i;
-        memcpy(line, src + i, n);
-        line[n] = '\0';
-        if (strncmp(line, "-- @type", 8) == 0) {
-            const char *v = line + 8;
-            while (*v == ' ') {
-                ++v;
-            }
-            info->type = (strncmp(v, "background", 10) == 0 ||
-                          strncmp(v, "service", 7) == 0) ? 1 : 0;
-        } else if (strncmp(line, "-- @name", 8) == 0) {
-            const char *v = line + 8;
-            while (*v == ' ') {
-                ++v;
-            }
-            snprintf(info->name, sizeof(info->name), "%s", v);
-        } else if (strncmp(line, "-- @interval", 12) == 0) {
-            long ms = strtol(line + 12, NULL, 10);
-            if (ms < 50) {
-                ms = 50;
-            }
-            if (ms > 60000) {
-                ms = 60000;
-            }
-            info->interval = (uint32_t)ms;
-        } else if (line[0] == '-' && line[1] == '-') {
-            /* 다른 주석은 건너뜀 */
-        } else if (line[0] != '\0') {
-            break;   /* 헤더는 파일 맨 위 주석 블록만 */
-        }
-        if (j >= len) {
-            break;
-        }
-        i = j + 1;
-    }
-    /* @type 이 없으면 on_tick() 유무로 백그라운드형 판단 */
-    if (!strstr(src, "-- @type") && has_tick) {
-        info->type = 1;
-    }
-}
-
-int addons_scan(addon_info_t *out, int max)
-{
-    static flashfs_entry_t list[FLASHFS_MAX_ENTRIES];
-    int n = flashfs_list(ADDON_DIR, list, FLASHFS_MAX_ENTRIES);
-    char *buf = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
-    int count = 0;
-    if (!buf) {
-        return 0;
-    }
-    for (int i = 0; i < n && count < max; ++i) {
-        size_t nl = strlen(list[i].name);
-        if (list[i].dir || nl < 5 ||
-            strcasecmp(list[i].name + nl - 4, ".lua") != 0) {
-            continue;
-        }
-        char path[64];
-        snprintf(path, sizeof(path), "%s/%s", ADDON_DIR, list[i].name);
-        size_t len = 0;
-        if (!flashfs_read_file(path, buf, ADDON_SCRIPT_MAX, &len)) {
-            continue;
-        }
-        addon_info_t *a = &out[count];
-        memset(a, 0, sizeof(*a));
-        snprintf(a->file, sizeof(a->file), "%s", list[i].name);
-        snprintf(a->name, sizeof(a->name), "%s", list[i].name);
-        parse_header(buf, len, a);
-        a->crc = flashfs_crc(buf, len);
-        a->trusted = trust_has(a->file, a->crc);
-        ++count;
-    }
-    heap_caps_free(buf);
-    return count;
-}
-
-/* --------------------------------------------------- enabled 목록 */
-
-/* .enabled 파일을 RAM 목록으로 읽는다 (부팅 시 1회) */
-static void enabled_load(void)
-{
-    s_en_n = 0;
-    char buf[512];
-    size_t len = 0;
-    if (!flashfs_read_file(ENABLE_FILE, buf, sizeof(buf) - 1, &len)) {
-        return;
-    }
-    const char *p = buf;
-    while (len && p < buf + len && s_en_n < (int)(sizeof(s_en) / sizeof(s_en[0]))) {
-        const char *e = strchr(p, '\n');
-        size_t n = e ? (size_t)(e - p) : strlen(p);
-        if (n > 0 && n < sizeof(s_en[0])) {
-            memcpy(s_en[s_en_n], p, n);
-            s_en[s_en_n][n] = '\0';
-            ++s_en_n;
-        }
-        if (!e) {
-            break;
-        }
-        p = e + 1;
-    }
-}
-
-bool addons_enabled(const char *file)
-{
-    for (int i = 0; i < s_en_n; ++i) {
-        if (strcmp(s_en[i], file) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static void enabled_store(void)
-{
-    char buf[512];
-    size_t o = 0;
-    for (int i = 0; i < s_en_n && o + sizeof(s_en[0]) < sizeof(buf); ++i) {
-        o += (size_t)snprintf(buf + o, sizeof(buf) - o, "%s\n", s_en[i]);
-    }
-    flashfs_write_file(ENABLE_FILE, buf, o, false);
-}
-
-void addons_set_enabled(const char *file, bool on)
-{
-    bool now = addons_enabled(file);
-    if (now == on) {
-        return;
-    }
-    if (on) {
-        if (s_en_n < (int)(sizeof(s_en) / sizeof(s_en[0]))) {
-            snprintf(s_en[s_en_n], sizeof(s_en[0]), "%s", file);
-            ++s_en_n;
-        }
-    } else {
-        int n = 0;
-        for (int i = 0; i < s_en_n; ++i) {
-            if (strcmp(s_en[i], file) != 0) {
-                snprintf(s_en[n], sizeof(s_en[0]), "%s", s_en[i]);
-                ++n;
-            }
-        }
-        s_en_n = n;
-    }
-    enabled_store();
-    addons_bg_sync();
 }
 
 /* ------------------------------------------------------------- 입력 */
@@ -679,10 +442,133 @@ void addons_toast(const char *msg)
     display_flush();
 }
 
+/* --------------------------------------------------------- 헤더 판독 */
+
+/* 파일 맨 위 주석 블록에서 -- @wifi 를 찾는다. */
+static bool header_wants_wifi(const char *src, size_t len)
+{
+    size_t i = 0;
+    while (i < len) {
+        size_t j = i;
+        while (j < len && src[j] != '\n') {
+            ++j;
+        }
+        size_t n = j - i;
+        if (n >= 6 && strncmp(src + i, "-- @wifi", 8) == 0) {
+            return true;
+        }
+        /* 헤더는 맨 위 주석 블록만: 첫 코드 줄에서 멈춘다 */
+        if (n > 0 && !(src[i] == '-' && i + 1 < len && src[i + 1] == '-') &&
+            src[i] != '\r' && src[i] != ' ' && src[i] != '\t') {
+            break;
+        }
+        if (j >= len) {
+            break;
+        }
+        i = j + 1;
+    }
+    return false;
+}
+
+bool addons_wants_wifi(const char *path)
+{
+    if (!path) {
+        return false;
+    }
+    char *buf = heap_caps_malloc(1024, MALLOC_CAP_SPIRAM);
+    if (!buf) {
+        return false;
+    }
+    size_t len = 0;
+    bool wifi = false;
+    if (flashfs_read_file(path, buf, 1024, &len)) {
+        wifi = header_wants_wifi(buf, len);
+    }
+    heap_caps_free(buf);
+    return wifi;
+}
+
+/* 펌웨어에 들어 있는 예제인지( .trust CRC 목록 ) 검사. */
+bool addons_is_trusted(const char *path)
+{
+    if (!path) {
+        return false;
+    }
+    char *buf = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
+    if (!buf) {
+        return false;
+    }
+    size_t len = 0;
+    bool ok = flashfs_read_file(path, buf, ADDON_SCRIPT_MAX, &len);
+    bool trusted = ok && trust_has(path, flashfs_crc(buf, len));
+    heap_caps_free(buf);
+    return trusted;
+}
+
+/* ------------------------------------------------------- 독점 모드 */
+
+/* 애드온이 화면/입력을 독점한다. 진행 중이던 스캔/탐색과 다른
+   백그라운드 작업은 모두 멈춘다. */
+static void addons_enter_exclusive(bool allow_wifi)
+{
+    s_prev_wifi = s_wifi_mode;
+    s_prev_ble = s_ble_on;
+
+    seek_stop();
+    ats_cancel();
+    spectrum_scan_cancel();
+    if (s_prev_ble) {
+        ble_set_enabled(false);
+    }
+    if (s_prev_wifi) {
+        wifi_off();
+    }
+    if (allow_wifi) {
+        /* -- @wifi: 저장된 AP 로 붙고, 없으면 AP 모드로 연다. */
+        if (wifi_saved_count() > 0) {
+            wifi_saved_auto_connect();
+        } else if (s_wifi_ssid[0]) {
+            wifi_sta_connect();
+        } else {
+            wifi_start_ap();
+        }
+    }
+    /* 메인 태스크에서만 호출된다(웹/콘솔 실행은 UI 큐로 위임). 그래서
+       여기서 Wi-Fi 를 꺼도 httpd 자기정지 데드락이 없다. */
+}
+
+void addons_restore_system(void)
+{
+    if (s_prev_ble) {
+        ble_set_enabled(true);
+    }
+    if (s_prev_wifi == 1 || s_prev_wifi == 3) {
+        wifi_start_ap();
+    } else if (s_prev_wifi == 2) {
+        wifi_sta_connect();
+    }
+}
+
+/* 전환 중 최소 로딩 화면 */
+void addons_loading_screen(const char *msg)
+{
+    if (!display_owner_is_current()) {
+        return;
+    }
+    display_fill_screen(UI_BG);
+    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2 - 16),
+                      "MINI RADIO", DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
+                      DISPLAY_DATUM_TC);
+    display_draw_text((int16_t)(UI_W / 2), (int16_t)(UI_H / 2),
+                      msg ? msg : "LOADING...", DISPLAY_FONT_SMALL, UI_FG,
+                      UI_BG, DISPLAY_DATUM_TC);
+    display_flush();
+}
+
 /* ------------------------------------------------------------- 실행 */
 
 typedef struct {
-    char file[40];
+    char file[64];
     bool root;
 } app_job_t;
 
@@ -724,26 +610,27 @@ done:
         heap_caps_free(src);
     }
     audio_stream_release();   /* 애드온이 연 웹 라디오/I2S 도 함께 끈다 */
-    s_app_active = false;
-    s_app_done = true;
     heap_caps_free(job);
+    s_app_done = true;
+    s_app_active = false;
+    ESP_LOGI(TAG, "add-on finished (heap %u, psram %u)",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     vTaskDelete(NULL);
 }
 
-/* /flash 기준 상대 경로의 .lua 를 실행한다. */
+/* /flash 기준 상대 경로의 .lua 를 실행형 애드온으로 실행한다. */
 bool addons_run_path(const char *path)
 {
     if (s_app_active) {
         return false;
     }
-    size_t plen = strlen(path);
+    size_t plen = path ? strlen(path) : 0;
     if (plen < 5 || strcasecmp(path + plen - 4, ".lua") != 0) {
         snprintf(s_err, sizeof(s_err), "not a .lua file");
         return false;
     }
-    addon_info_t a;
-    memset(&a, 0, sizeof(a));
-    snprintf(a.file, sizeof(a.file), "%s", path);
+
     char *buf = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
     if (!buf) {
         snprintf(s_err, sizeof(s_err), "E_MEM: script");
@@ -755,16 +642,11 @@ bool addons_run_path(const char *path)
         snprintf(s_err, sizeof(s_err), "%s: read failed", path);
         return false;
     }
-    parse_header(buf, len, &a);
-    a.crc = flashfs_crc(buf, len);
-    a.trusted = trust_has(path, a.crc);
+    uint32_t crc = flashfs_crc(buf, len);
+    bool wifi = header_wants_wifi(buf, len);
     heap_caps_free(buf);
 
-    if (a.type != 0) {
-        snprintf(s_err, sizeof(s_err), "background add-on");
-        return false;
-    }
-    if (!a.trusted && !s_unknown) {
+    if (!trust_has(path, crc) && !s_unknown) {
         addons_toast(tr("Unknown sources is off"));
         snprintf(s_err, sizeof(s_err), "%s", tr("Unknown sources is off"));
         return false;
@@ -782,9 +664,9 @@ bool addons_run_path(const char *path)
     s_app_done = false;
     s_app_active = true;
     addons_loading_screen("ADD-ON LOADING...");
-    addons_restrict_bg();
+    addons_enter_exclusive(wifi);
 
-    /* 내부 RAM 이 WiFi/BLE 로 줄면 12KB 연속 스택이 안 잡힌다.
+    /* 내부 RAM 이 Wi-Fi/BLE 로 줄면 12KB 연속 스택이 안 잡힌다.
        Lua 힙은 PSRAM 이라 C 스택은 얕아도 되므로 단계적으로 줄여 재시도. */
     TaskHandle_t th = NULL;
     static const uint32_t kStack[] = { STACK_BYTES, 8 * 1024, 6 * 1024 };
@@ -799,205 +681,23 @@ bool addons_run_path(const char *path)
     if (rc != pdPASS) {
         s_app_active = false;
         heap_caps_free(job);
+        addons_restore_system();
         snprintf(s_err, sizeof(s_err), "E_MEM: task (int %u B)",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         return false;
     }
+    ESP_LOGI(TAG, "add-on start %s (wifi %d, heap %u, psram %u)", path,
+             (int)wifi, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     /* 웹/콘솔에서도 실행되므로 애드온이 화면을 소유하도록 상태를 바꾼다. */
     s_hmi = HMI_LUA;
     return true;
-}
-
-/* --------------------------------------------------------- 백그라운드 */
-
-typedef struct {
-    char file[40];
-    uint32_t interval;
-    bool root;
-} bg_job_t;
-
-static void bg_task(void *arg)
-{
-    bg_job_t *job = (bg_job_t *)arg;
-    const char *path = job->file;
-    char *src = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
-    size_t len = 0;
-
-    bg_slot_t *slot = NULL;
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        if (s_bg[i].busy && strcmp(s_bg[i].file, job->file) == 0) {
-            slot = &s_bg[i];
-        }
-    }
-    lua_State *L = NULL;
-    if (!src || !flashfs_read_file(path, src, ADDON_SCRIPT_MAX, &len)) {
-        goto out;
-    }
-    L = mr_lua_new(false, job->file, job->root);
-    if (!L) {
-        goto out;
-    }
-    if (mr_lua_exec(L, src, len, job->file)) {
-        goto out;
-    }
-    while (slot && !slot->stop && !s_app_exit) {
-        if (mr_lua_call_tick(L)) {
-            ESP_LOGW(TAG, "%s: %s", job->file, mr_lua_error());
-            break;
-        }
-        uint32_t ms = job->interval ? job->interval : 250;
-        for (uint32_t t = 0; t < ms && slot && !slot->stop; t += 50) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-        }
-    }
-out:
-    if (L) {
-        mr_lua_close(L);
-    }
-    if (src) {
-        heap_caps_free(src);
-    }
-    if (slot) {
-        slot->busy = false;
-        slot->task = NULL;
-    }
-    heap_caps_free(job);
-    vTaskDelete(NULL);
-}
-
-static void bg_start(const char *file, uint32_t interval, bool root)
-{
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        if (s_bg[i].busy) {
-            continue;
-        }
-        bg_job_t *job = heap_caps_calloc(1, sizeof(bg_job_t), MALLOC_CAP_SPIRAM);
-        if (!job) {
-            return;
-        }
-        snprintf(job->file, sizeof(job->file), "%s", file);
-        job->interval = interval;
-        job->root = root;
-        s_bg[i].busy = true;
-        s_bg[i].stop = false;
-        snprintf(s_bg[i].file, sizeof(s_bg[i].file), "%s", file);
-        s_bg[i].interval = interval;
-        static const uint32_t kBgStack[] = { STACK_BYTES, 8 * 1024, 6 * 1024 };
-        BaseType_t rc = pdFAIL;
-        for (size_t k = 0; k < sizeof(kBgStack) / sizeof(kBgStack[0]); ++k) {
-            rc = xTaskCreatePinnedToCore(bg_task, "addon_bg", kBgStack[k], job, 1,
-                                         &s_bg[i].task, 1);
-            if (rc == pdPASS) {
-                break;
-            }
-        }
-        if (rc != pdPASS) {
-            s_bg[i].busy = false;
-            heap_caps_free(job);
-        }
-        return;
-    }
-}
-
-static void bg_stop(const char *file)
-{
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        if (s_bg[i].busy && strcmp(s_bg[i].file, file) == 0) {
-            s_bg[i].stop = true;
-        }
-    }
-}
-
-int addons_bg_running(void)
-{
-    int n = 0;
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        if (s_bg[i].busy) {
-            ++n;
-        }
-    }
-    return n;
-}
-
-/* 파일 하나의 헤더/CRC/trust (스캔 없이) */
-static bool addon_load_info(const char *path, addon_info_t *out)
-{
-    char *buf = heap_caps_malloc(ADDON_SCRIPT_MAX, MALLOC_CAP_SPIRAM);
-    if (!buf) {
-        return false;
-    }
-    size_t len = 0;
-    bool ok = flashfs_read_file(path, buf, ADDON_SCRIPT_MAX, &len);
-    if (ok) {
-        memset(out, 0, sizeof(*out));
-        snprintf(out->file, sizeof(out->file), "%s", path);
-        snprintf(out->name, sizeof(out->name), "%s", path);
-        parse_header(buf, len, out);
-        out->crc = flashfs_crc(buf, len);
-        out->trusted = trust_has(path, out->crc);
-    }
-    heap_caps_free(buf);
-    return ok;
-}
-
-/* .enabled 목록과 실행 상태를 맞춘다 */
-static void addons_bg_sync(void)
-{
-    for (int i = 0; i < s_en_n; ++i) {
-        bool running = false;
-        for (int b = 0; b < ADDON_MAX_BG; ++b) {
-            if (s_bg[b].busy && strcmp(s_bg[b].file, s_en[i]) == 0) {
-                running = true;
-            }
-        }
-        if (running) {
-            continue;
-        }
-        addon_info_t a;
-        if (!addon_load_info(s_en[i], &a) || a.type != 1) {
-            continue;
-        }
-        if (!a.trusted && !s_unknown) {
-            continue;   /* Unknown sources 가 꺼져 있으면 서드파티는 못 돈다 */
-        }
-        bg_start(s_en[i], a.interval, s_root);
-    }
-    /* 목록에서 빠졌는데 아직 도는 서비스 정지 */
-    for (int b = 0; b < ADDON_MAX_BG; ++b) {
-        if (!s_bg[b].busy) {
-            continue;
-        }
-        bool want = false;
-        for (int i = 0; i < s_en_n; ++i) {
-            if (strcmp(s_en[i], s_bg[b].file) == 0) {
-                want = true;
-            }
-        }
-        if (!want) {
-            s_bg[b].stop = true;
-        }
-    }
-}
-
-void addons_bg_tick(uint32_t now)
-{
-    static uint32_t last;
-    if ((now - last) < 3000) {
-        return;
-    }
-    last = now;
-    if (s_en_n > 0) {
-        addons_bg_sync();
-    }
 }
 
 void addons_stop_all(void)
 {
     s_app_exit = true;
     audio_stream_release();
-    for (int i = 0; i < ADDON_MAX_BG; ++i) {
-        s_bg[i].stop = true;
-    }
 }
 
 /* ------------------------------------------------------------- 초기화 */
@@ -1013,6 +713,5 @@ void addons_init(void)
     }
     install_examples();
     lang_install_examples();
-    enabled_load();
     ESP_LOGI(TAG, "add-ons ready (unknown=%d root=%d)", s_unknown, s_root);
 }

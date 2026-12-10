@@ -345,7 +345,7 @@ void dsp_apply(void)
         return;
     }
     if (s_radio.func == SI4732_FUNC_FM) {
-        si4732_set_fm_soft_mute(&s_radio, 16);
+        si4732_set_fm_soft_mute(&s_radio, RADIO_FM_SOFTMUTE_DB);
         agc_apply();
     } else {
         agc_apply();
@@ -1387,14 +1387,11 @@ void app_main(void)
         }
         mod_runtime_tick(now);
         if (addons_take_done()) {
-            addons_loading_screen("LOADING...");
-            addons_restore_bg();
-            s_hmi = HMI_MENU;
-            shell_return();
+            /* 애드온 종료: 자원 회수 후 메인 라디오로 복귀 */
+            addons_loading_screen("CLOSING...");
+            addons_restore_system();
+            page_radio();
             display_flush();
-        }
-        if (s_hmi != HMI_LUA) {
-            addons_bg_tick(now);
         }
         battery_poll(now);
         weather_poll();

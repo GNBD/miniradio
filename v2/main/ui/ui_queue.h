@@ -31,7 +31,6 @@ enum {
 
 enum {
     UI_SCREEN_FILES = 0,
-    UI_SCREEN_ADDONS,
     UI_SCREEN_LANG,
     UI_SCREEN_RADIO,
     UI_SCREEN_MENU,

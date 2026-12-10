@@ -42,10 +42,9 @@
 #include "flashfs.h"
 #include "lang.h"
 #include "addons.h"
+#include "wifi.h"
 #include "audio_stream.h"
 #include "lua_mr.h"
-
-static const char *MR_TAG = "mr";
 
 #define LUA_MEM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #define LUA_MAX_INSTRUCTIONS 8000000
@@ -1038,7 +1037,14 @@ static int l_fs_list(lua_State *L)
     if (!path_ok(L, dir, full, sizeof(full))) {
         return 2;
     }
-    static flashfs_entry_t list[FLASHFS_MAX_ENTRIES];
+    /* 목록 버퍼는 실행 중에만 PSRAM 에서 잡는다 (평소 0 바이트). */
+    flashfs_entry_t *list = heap_caps_malloc(
+        sizeof(flashfs_entry_t) * FLASHFS_MAX_ENTRIES, MALLOC_CAP_SPIRAM);
+    if (!list) {
+        lua_pushnil(L);
+        lua_pushstring(L, "no memory");
+        return 2;
+    }
     int n = flashfs_list(dir, list, FLASHFS_MAX_ENTRIES);
     lua_newtable(L);
     for (int i = 0; i < n; ++i) {
@@ -1055,6 +1061,7 @@ static int l_fs_list(lua_State *L)
         lua_setfield(L, -2, "lua");
         lua_rawseti(L, -2, i + 1);
     }
+    heap_caps_free(list);
     return 1;
 }
 
@@ -1139,62 +1146,59 @@ static int l_input_text(lua_State *L)
     if (!ctx(L)->app) {
         return deny_app(L);
     }
+    /* 펌웨어 공용 4x10 쿼티 키보드를 그대로 쓴다:
+       소문자/대문자(aA), 기호(!@#), DEL, SPC, OK, 길게 누르면 취소. */
     const char *prompt = lua_isstring(L, 1) ? lua_tostring(L, 1) : "TEXT";
     const char *def = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
-    static const char *keys =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_";
-    int kn = (int)strlen(keys);
-    char out[40];
-    snprintf(out, sizeof(out), "%s", def);
-    int len = (int)strlen(out);
-    int sel = 0;
 
-    while (1) {
-        display_fill_screen(UI_BG);
-        display_draw_text(10, 10, prompt, DISPLAY_FONT_SMALL, UI_FG, UI_BG,
-                          DISPLAY_DATUM_TL);
-        display_fill_round_rect(8, 34, UI_W - 16, 30, 10, UI_PANEL);
-        display_draw_text(18, 40, out, DISPLAY_FONT_SMALL, UI_FG, UI_PANEL,
-                          DISPLAY_DATUM_TL);
-        const char *cur = (sel < kn) ? NULL : (sel == kn ? "<DEL>" : "<OK>");
-        char ch[2] = {0, 0};
-        if (!cur) {
-            ch[0] = keys[sel];
-            cur = ch;
-        }
-        display_draw_text(UI_W / 2, 74, cur, DISPLAY_FONT_LARGE, UI_ACC_HI,
-                          UI_BG, DISPLAY_DATUM_TC);
-        display_draw_text(UI_W / 2, 150,
-                          "turn: pick   press: add   hold: cancel",
-                          DISPLAY_FONT_TINY, UI_MUTED, UI_BG,
-                          DISPLAY_DATUM_TC);
+    ui_keypad_t kp;
+    memset(&kp, 0, sizeof(kp));
+    kp.title = prompt;
+    kp.subtitle = NULL;
+    snprintf(kp.text, sizeof(kp.text), "%s", def);
+    kp.len = (int)strlen(kp.text);
+    kp.cursor = 0;
+
+    for (;;) {
+        ui_draw_keypad(&kp);
         display_flush();
 
         int code;
         if (!addons_wait_input(&code, 60000)) {
-            lua_pushnil(L);
+            lua_pushnil(L);          /* 시간 초과 = 취소 */
             return 1;
         }
         if (code == ADDON_IN_LONG) {
-            lua_pushnil(L);
+            lua_pushnil(L);          /* 취소 */
             return 1;
         }
         if (code == ADDON_IN_LEFT) {
-            sel = (sel + kn + 1) % (kn + 2);
+            kp.cursor = (kp.cursor + UI_KEY_COUNT - 1) % UI_KEY_COUNT;
         } else if (code == ADDON_IN_RIGHT) {
-            sel = (sel + 1) % (kn + 2);
+            kp.cursor = (kp.cursor + 1) % UI_KEY_COUNT;
         } else if (code == ADDON_IN_CLICK) {
-            if (sel < kn) {
-                if (len < (int)sizeof(out) - 1) {
-                    out[len++] = keys[sel];
-                    out[len] = '\0';
+            int idx = kp.cursor;
+            if (idx < 40) {
+                char c = ui_keypad_char(idx, kp.shift, kp.sym);
+                if (c && kp.len < UI_KEY_TEXT_MAX - 1) {
+                    kp.text[kp.len++] = c;
+                    kp.text[kp.len] = '\0';
                 }
-            } else if (sel == kn) {
-                if (len > 0) {
-                    out[--len] = '\0';
+            } else if (idx == UI_KEY_DEL) {
+                if (kp.len > 0) {
+                    kp.text[--kp.len] = '\0';
                 }
-            } else {
-                lua_pushstring(L, out);
+            } else if (idx == UI_KEY_SHIFT) {
+                kp.shift = !kp.shift;
+            } else if (idx == UI_KEY_SYM) {
+                kp.sym = !kp.sym;
+            } else if (idx == UI_KEY_SPACE) {
+                if (kp.len < UI_KEY_TEXT_MAX - 1) {
+                    kp.text[kp.len++] = ' ';
+                    kp.text[kp.len] = '\0';
+                }
+            } else if (idx == UI_KEY_OK) {
+                lua_pushstring(L, kp.text);
                 return 1;
             }
         }
@@ -1276,6 +1280,32 @@ static int l_audio_active(lua_State *L)
 }
 
 /* ------------------------------------------------------------- 네트워크 */
+static int l_wifi_on(lua_State *L)
+{
+    const char *mode = lua_isstring(L, 1) ? lua_tostring(L, 1) : "sta";
+    esp_err_t err;
+    if (strcasecmp(mode, "ap") == 0) {
+        err = wifi_start_ap();
+    } else if (wifi_saved_count() > 0) {
+        wifi_saved_auto_connect();
+        err = ESP_OK;
+    } else if (s_wifi_ssid[0]) {
+        err = wifi_sta_connect();
+    } else {
+        err = wifi_start_ap();   /* 저장된 AP 가 없으면 AP 로 연다 */
+    }
+    lua_pushboolean(L, err == ESP_OK);
+    return 1;
+}
+
+static int l_wifi_off(lua_State *L)
+{
+    (void)L;
+    wifi_off();
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 static int l_wifi_status(lua_State *L)
 {
     lua_newtable(L);
@@ -1380,6 +1410,7 @@ static const luaL_Reg s_radio_funcs[] = {
     {"audio_stop", l_audio_stop}, {"audio_volume", l_audio_volume},
     {"audio_active", l_audio_active},
     {"wifi_status", l_wifi_status}, {"http_get", l_http_get},
+    {"wifi_on", l_wifi_on}, {"wifi_off", l_wifi_off},
     {"clear", l_clear}, {"rect", l_rect}, {"text", l_text},
     {"line", l_line}, {"pixel", l_pixel}, {"circle", l_circle},
     {"fill_circle", l_fill_circle}, {"toast", l_toast}, {"flush", l_flush},
@@ -1494,24 +1525,6 @@ const char *mr_lua_call_main(lua_State *L)
         return s_err;
     }
     return NULL;
-}
-
-bool mr_lua_call_tick(lua_State *L)
-{
-    reset_budget(L);
-    lua_getglobal(L, "on_tick");
-    if (!lua_isfunction(L, -1)) {
-        lua_pop(L, 1);
-        return false;
-    }
-    int rc = lua_pcall(L, 0, 0, 0);
-    if (rc != LUA_OK) {
-        snprintf(s_err, sizeof(s_err), "E_RUNTIME: %s",
-                 lua_tostring(L, -1) ? lua_tostring(L, -1) : "error");
-        lua_pop(L, 1);
-        return true;
-    }
-    return false;
 }
 
 void mr_lua_close(lua_State *L)

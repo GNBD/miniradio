@@ -203,6 +203,69 @@ static void scan_rsq_show(const si4732_rsq_t *r, bool redraw)
     }
 }
 
+/* --------------------------------------------------------- RX 프로파일
+ *
+ * AN332 Rev 1.0 의 기본값은 "방송국 사이를 조용하게" 쪽으로 맞춰져 있다.
+ * 이 기기는 DX(약신호) 수신이 우선이므로, 약신호가 소프트 뮤트로 사라지지
+ * 않도록 소프트 뮤트 곡선만 낮춘다.
+ *
+ *   FM_SOFT_MUTE_MAX_ATTENUATION  0x1302  16 -> 12 dB
+ *   FM_SOFT_MUTE_SNR_THRESHOLD    0x1303   4 ->  3 dB
+ *   AM_SOFT_MUTE_SNR_THRESHOLD    0x3303   8 ->  4 dB  (AM/SSB 공용)
+ *
+ * 칩 기본값(SNR 0 dB 에서 최대 감쇠, slope 2 dB/dB)에서
+ * FM 은 8 dB -> 6 dB, AM 은 (사용자 감쇠 4 dB 기준) 8..4 dB -> 4 dB 가 되어
+ * 약신호가 더 크게 들린다. 변경 전/후 값을 로그로 남긴다.
+ */
+typedef struct {
+    uint16_t    prop;
+    uint16_t    value;
+    const char *name;
+} rx_prop_t;
+
+static const rx_prop_t s_rx_fm[] = {
+    { SI4732_PROP_FM_SOFT_MUTE_MAX_ATTENUATION, RADIO_FM_SOFTMUTE_DB,
+      "FM_SM_ATTN" },
+    { SI4732_PROP_FM_SOFT_MUTE_SNR_THRESHOLD,    3, "FM_SM_SNR"  },
+};
+
+static const rx_prop_t s_rx_am[] = {
+    { SI4732_PROP_AM_SOFT_MUTE_SNR_THRESHOLD,    4, "AM_SM_SNR"  },
+};
+
+static void rx_profile_apply(const char *tag, const rx_prop_t *tab, int n)
+{
+    for (int i = 0; i < n; ++i) {
+        uint16_t before = 0;
+        uint16_t after = 0;
+        bool have = si4732_get_property(&s_radio, tab[i].prop, &before) == ESP_OK;
+        esp_err_t err = si4732_set_property(&s_radio, tab[i].prop, tab[i].value);
+        bool ok = si4732_get_property(&s_radio, tab[i].prop, &after) == ESP_OK;
+        ESP_LOGI(TAG, "rx %s %s 0x%04X %d->%d (now %d, %s)",
+                 tag, tab[i].name, (unsigned)tab[i].prop,
+                 (int)before, (int)tab[i].value,
+                 have && ok ? (int)after : -1, esp_err_to_name(err));
+        if (ok && after != tab[i].value) {
+            ESP_LOGW(TAG, "rx %s %s not accepted", tag, tab[i].name);
+        }
+    }
+}
+
+/* 모드가 확정된 뒤(파워업/패치 로딩 후) 적용한다. */
+static void radio_rx_profile_apply(void)
+{
+    if (!s_radio_ok) {
+        return;
+    }
+    if (s_radio.func == SI4732_FUNC_FM) {
+        rx_profile_apply("fm", s_rx_fm,
+                         (int)(sizeof(s_rx_fm) / sizeof(s_rx_fm[0])));
+    } else {
+        rx_profile_apply("am", s_rx_am,
+                         (int)(sizeof(s_rx_am) / sizeof(s_rx_am[0])));
+    }
+}
+
 esp_err_t radio_ensure_mode(void)
 {    if (!s_radio_ok) {
         return ESP_ERR_INVALID_STATE;
@@ -251,6 +314,7 @@ esp_err_t radio_ensure_mode(void)
                             true, false, true);
         si4732_set_bfo(&s_radio, radio_bfo_value());
         si4732_set_gpo1(&s_radio, true);
+        radio_rx_profile_apply();
         dsp_apply();
         return ESP_OK;
     }
@@ -286,6 +350,7 @@ esp_err_t radio_ensure_mode(void)
                                 s_am_line_filter);
     }
     si4732_set_gpo1(&s_radio, func == SI4732_FUNC_AM);
+    radio_rx_profile_apply();
     dsp_apply();
     return ESP_OK;
 }

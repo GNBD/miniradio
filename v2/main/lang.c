@@ -133,6 +133,10 @@ static const kv_t KR[] = {
     {"Delete", "삭제"}, {"Run", "실행"}, {"Open", "열기"},
     {"Back", "뒤로"}, {"Name", "이름"}, {"Cancel", "취소"},
     {"Unknown sources", "출처 불명 허용"}, {"Root", "Root"},
+    {"Add-on Settings", "애드온 설정"},
+    {"Run add-ons from Files", "애드온은 파일에서 실행"},
+    {"pick a .lua file", ".lua 파일을 고르세요"},
+    {"Language pack failed", "언어팩 설치 실패"},
     {"Root access", "Root 권한"},
     {"Add-on", "애드온"}, {"Background", "백그라운드"},
     {"Delete this item?", "이 항목을 삭제할까요?"},
@@ -147,6 +151,8 @@ static const kv_t KR[] = {
      "돌리기: 선택   누르기: 확인   길게: 뒤로"},
     {"turn: move   press: open   hold: back",
      "돌리기: 이동   누르기: 열기   길게: 뒤로"},
+    {"turn: move   press: change   hold: back",
+     "돌리기: 이동   누르기: 변경   길게: 뒤로"},
     {"turn: on/off   press: run   hold: back",
      "돌리기: 켜기/끄기   누르기: 실행   길게: 뒤로"},
     {"Free", "여유"}, {"Used", "사용"},
@@ -443,6 +449,86 @@ const char *lang_str(const char *key, const char *fallback)
 const char *tr(const char *en)
 {
     return lang_str(en, en);
+}
+
+/* /flash 안의 .lua 를 언어팩(/flash/lang/<code>.lua)으로 설치한다.
+ *   -- @lang xx 헤더를 쓰고, 없으면 파일 이름을 코드로 쓴다. */
+bool lang_install_file(const char *path, char *code_out, size_t n)
+{
+    if (code_out && n) {
+        code_out[0] = '\0';
+    }
+    if (!path || !path[0]) {
+        return false;
+    }
+    char *buf = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) {
+        return false;
+    }
+    size_t len = 0;
+    if (!flashfs_read_file(path, buf, 8191, &len) || len == 0) {
+        heap_caps_free(buf);
+        return false;
+    }
+    buf[len] = '\0';
+
+    char code[8] = {0};
+    /* 헤더: -- @lang xx */
+    const char *p = buf;
+    while (p && *p == '-') {
+        const char *e = strchr(p, '\n');
+        size_t ln = e ? (size_t)(e - p) : strlen(p);
+        if (ln > 8 && strncmp(p, "-- @lang", 8) == 0) {
+            const char *v = p + 8;
+            while (*v == ' ' || *v == '\t') {
+                ++v;
+            }
+            size_t k = 0;
+            while (v < p + ln && k < sizeof(code) - 1 &&
+                   (isalnum((unsigned char)*v) || *v == '_' || *v == '-')) {
+                code[k++] = (char)tolower((unsigned char)*v++);
+            }
+            code[k] = '\0';
+            break;
+        }
+        if (!e) {
+            break;
+        }
+        p = e + 1;
+    }
+    /* 헤더가 없으면 파일 이름에서 */
+    if (!code[0]) {
+        const char *base = strrchr(path, '/');
+        base = base ? base + 1 : path;
+        size_t k = 0;
+        while (base[k] && k < sizeof(code) - 1 &&
+               (isalnum((unsigned char)base[k]) || base[k] == '_' ||
+                base[k] == '-')) {
+            code[k] = (char)tolower((unsigned char)base[k]);
+            ++k;
+        }
+        code[k] = '\0';
+    }
+    if (!code[0] || strcmp(code, "en") == 0) {
+        heap_caps_free(buf);
+        return false;   /* 영어는 내장팩: 다른 이름 필요 */
+    }
+    /* "lang/xx.lua" 한 번 더 감싸지 않도록 헤더만 보고 바로 쓴다. */
+    char out[32];
+    snprintf(out, sizeof(out), "lang/%s.lua", code);
+    flashfs_mkdir("lang");
+    /* 같은 코드가 이미 있으면 덮어쓴다 (임시파일 후 rename). */
+    bool ok = flashfs_write_file(out, buf, len, false);
+    heap_caps_free(buf);
+    if (!ok) {
+        return false;
+    }
+    lang_rescan();
+    if (code_out && n) {
+        snprintf(code_out, n, "%s", code);
+    }
+    ESP_LOGI(TAG, "language pack installed: %s", out);
+    return true;
 }
 
 /* 첫 부팅: 언어팩 폴더와 한국어 팩 파일을 만들어 둔다 (편집 가능한 예제) */

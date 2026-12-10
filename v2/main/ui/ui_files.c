@@ -334,18 +334,80 @@ void files_press(void)
         return;
     }
     if (entry_is_lua(name)) {
-        if (addons_run_path(path)) {
+        files_lua_open(path);
+        return;
+    }
+    toast("NOT RUNNABLE");
+    files_draw();
+}
+
+/* ------------------------------------------------------ .lua 선택 시트
+ * 설치 과정 없이 세 가지만 둔다: 실행 / 언어팩 / 뒤로.
+ */
+
+static char s_lua_path[128];
+static int  s_lua_cur;
+
+static const char *const s_lua_opts[3] = {"Run", "Language pack", "Back"};
+
+static void lua_sheet_draw(void)
+{
+    const char *base = strrchr(s_lua_path, '/');
+    ui_draw_choice("LUA", base ? base + 1 : s_lua_path, s_lua_opts, 3,
+                   s_lua_cur);
+}
+
+void files_lua_open(const char *path)
+{
+    snprintf(s_lua_path, sizeof(s_lua_path), "%s", path ? path : "");
+    s_lua_cur = 0;
+    s_hmi = HMI_FILES_LUA;
+    s_nav_ms = now_ms();
+    lua_sheet_draw();
+}
+
+void files_lua_move(int d)
+{
+    s_lua_cur = (s_lua_cur + d + 3) % 3;
+    lua_sheet_draw();
+}
+
+void files_lua_ok(void)
+{
+    if (s_lua_cur == 0) {
+        if (addons_run_path(s_lua_path)) {
             s_hmi = HMI_LUA;
             display_fill_screen(UI_BG);
             display_flush();
             return;
         }
         toast(addons_last_error());
-        files_draw();
+        files_open(0);
         return;
     }
-    toast("NOT RUNNABLE");
-    files_draw();
+    if (s_lua_cur == 1) {
+        char code[8];
+        if (lang_install_file(s_lua_path, code, sizeof(code))) {
+            char msg[24];
+            snprintf(msg, sizeof(msg), "LANG %s", code);
+            toast(msg);
+        } else {
+            toast(tr("Language pack failed"));
+        }
+        files_open(0);
+        return;
+    }
+    files_open(0);
+}
+
+void files_lua_back(void)
+{
+    files_open(0);
+}
+
+void files_lua_redraw(void)
+{
+    lua_sheet_draw();
 }
 
 /* ------------------------------------------------------------ 텍스트 보기 */

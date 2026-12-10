@@ -152,6 +152,9 @@ void page_restore(void)
     case HMI_FILES_CONFIRM:
         files_open(0);
         break;
+    case HMI_FILES_LUA:
+        files_lua_redraw();
+        break;
     case HMI_SPLASH:
         open_splash_app();
         break;
@@ -327,6 +330,9 @@ void ui_refresh_top(void)
     case HMI_FILES:
     case HMI_FILES_CONFIRM:
         files_open(0);
+        break;
+    case HMI_FILES_LUA:
+        files_lua_redraw();
         break;
     case HMI_SPLASH:
         open_splash_app();

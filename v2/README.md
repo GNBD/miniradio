@@ -8,14 +8,15 @@ new card based UI.
   config, battery, audio, LittleFS/Lua runtime.
 * Ported decoder cores: ft8_lib (MIT) for FT8/FT4 and its LDPC(174,91) code,
   JS8 LDPC(174,87) tables, see `licenses/`.
-* `/flash` file manager, Lua 5.4.7 add-ons, language packs + Hangul bitmap
-  font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
+* `/flash` file manager, Lua 5.4.7 execution-only add-ons started from Files
+  (no install step, exclusive mode, nothing resident while idle), language packs
+  + Hangul bitmap font, USB-Serial/JTAG `mrput` console (`docs/lua-api.md`).
 * Decoders (`docs/decode.md`): CW, RTTY, PSK31 and Olivia text pages, SSTV
   image, and FT8 / FT4 / WSPR / JS8 message lists with a detail screen
   (grid, distance and bearing, save/delete) writing `.txt` / `.png` results to
   `/flash/decode/`. Sampling and DSP run in their own tasks with PSRAM fixed
-  allocation, so the encoder and buttons stay responsive; Decode Settings keeps
-  the input GPIO, Auto Wi-Fi Off, auto-save and save-now rows.
+  allocation. The menu entry is commented out (`[미완성]` markers in
+  `main/ui/ui_shell.c`); the sources and screens stay in the tree.
 * Wi-Fi screen with scanned/saved networks, 15 s background rescan, saved-SSID
   auto connect and a `SAVED` list; Open-Meteo weather app (current, hourly,
   three-day, animated icon, offline cache); web `/api/files` upload/download/
@@ -28,9 +29,9 @@ new card based UI.
   frequency unit, theme, battery display (1/7 … 7/7). Picking a flag applies
   the language at once and moves on; the Language screen in Settings applies
   and returns to the menu with a short toast.
-* Main screen: symmetric Bluetooth rune in the tile and status bar, AFC badge
-  (green/red/`AFC No`) on the frequency card, volume slider overlay from the
-  VOL tile.
+* Main screen: symmetric Bluetooth rune in the tile and status bar, Wi-Fi bars
+  in battery green, AFC badge (green/red/`AFC No`) on the frequency card,
+  volume slider overlay from the VOL tile.
 * UI layer: card main screen, 5x2 category grid, card list category pages with
   sub pages, 3x2 quick popup, rounded level sliders, light non-blocking
   transitions (`Display > Animations`), v1 4x10 keypad.

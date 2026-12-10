@@ -56,7 +56,6 @@ static char *web_page(void)
     return s_page;
 }
 #define page (web_page())
-static const char *TAG = "web";
 
 void json_escape(char *dst, size_t n, const char *src)
 {
@@ -2841,24 +2840,31 @@ static esp_err_t http_addons_list_handler(httpd_req_t *req)
     if (!web_authorized(req)) {
         return web_require_auth(req);
     }
-    addon_info_t list[ADDON_MAX];
-    int n = addons_scan(list, ADDON_MAX);
+    /* 애드온은 실행형(app)만 있다: bg/on 은 항상 false 로 내보내
+       웹 화면이 목록과 Run 버튼만 보여 주게 한다. */
+    static flashfs_entry_t list[FLASHFS_MAX_ENTRIES];
+    int n = flashfs_list("addons", list, FLASHFS_MAX_ENTRIES);
     size_t o = 0;
     o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
                           "{\"ok\":true,\"running\":%d,\"addons\":[",
-                          addons_bg_running());
-    for (int i = 0; i < n && o < WEB_PAGE_MAX - 220; ++i) {
-        char rel[64];
-        snprintf(rel, sizeof(rel), "addons/%s", list[i].file);
+                          addons_app_active() ? 1 : 0);
+    bool first = true;
+    for (int i = 0; i < n && o < WEB_PAGE_MAX - 260; ++i) {
+        size_t nl = strlen(list[i].name);
+        if (list[i].dir || nl < 5 ||
+            strcasecmp(list[i].name + nl - 4, ".lua") != 0) {
+            continue;
+        }
+        char path[64];
+        snprintf(path, sizeof(path), "addons/%s", list[i].name);
         char nm[96];
         json_escape(nm, sizeof(nm), list[i].name);
         o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o,
-                              "%s{\"file\":\"%s\",\"name\":\"%s\",\"bg\":%s,"
-                              "\"on\":%s,\"trusted\":%s}",
-                              i ? "," : "", list[i].file, nm,
-                              list[i].type ? "true" : "false",
-                              addons_enabled(rel) ? "true" : "false",
-                              list[i].trusted ? "true" : "false");
+                              "%s{\"file\":\"%s\",\"name\":\"%s\",\"bg\":false,"
+                              "\"on\":false,\"trusted\":%s}",
+                              first ? "" : ",", list[i].name, nm,
+                              addons_is_trusted(path) ? "true" : "false");
+        first = false;
     }
     o += (size_t)snprintf(page + o, WEB_PAGE_MAX - o, "]}");
     httpd_resp_set_type(req, "application/json");
@@ -2927,29 +2933,6 @@ static esp_err_t http_addons_upload_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"write\"}");
     }
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
-}
-
-static esp_err_t http_addons_toggle_handler(httpd_req_t *req)
-{
-    if (!web_authorized(req)) {
-        return web_require_auth(req);
-    }
-    char rel[96];
-    if (!addon_rel_from_query(req, rel, sizeof(rel))) {
-        httpd_resp_set_status(req, "400 Bad Request");
-        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"file\"}");
-    }
-    char q[128];
-    char vol[8] = "";
-    bool on = false;
-    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
-        httpd_query_key_value(q, "on", vol, sizeof(vol)) == ESP_OK) {
-        on = vol[0] == '1' || vol[0] == 't';
-    }
-    addons_set_enabled(rel, on);
-    addons_bg_tick(now_ms() + 5000);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
@@ -3306,12 +3289,6 @@ void http_start(void)
         .handler = http_addons_upload_handler,
         .user_ctx = NULL,
     };
-    httpd_uri_t addons_toggle = {
-        .uri = "/api/addons/toggle",
-        .method = HTTP_POST,
-        .handler = http_addons_toggle_handler,
-        .user_ctx = NULL,
-    };
     httpd_uri_t addons_delete = {
         .uri = "/api/addons/delete",
         .method = HTTP_POST,
@@ -3501,7 +3478,6 @@ void http_start(void)
     httpd_register_uri_handler(s_http, &app_ui);
     httpd_register_uri_handler(s_http, &addons_list);
     httpd_register_uri_handler(s_http, &addons_upload);
-    httpd_register_uri_handler(s_http, &addons_toggle);
     httpd_register_uri_handler(s_http, &addons_delete);
     httpd_register_uri_handler(s_http, &addons_run);
     httpd_register_uri_handler(s_http, &fs_copy);

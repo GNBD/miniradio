@@ -254,14 +254,9 @@ void draw_status_right(const ui_state_t *s, int right)
                           UI_WARN, UI_BG, DISPLAY_DATUM_TL);
         cursor -= tw + 4;
     } else if (s_sta_connected && s->wifi_state == 2) {
-        uint16_t wc;
-        if (s->wifi_state == 0) {
-            wc = UI_MUTED;
-        } else if (s->wifi_state == 2) {
-            wc = UI_ACC_HI;
-        } else {
-            wc = UI_GOLD;
-        }
+        /* 아이콘 색은 배터리 초록(UI_OK)과 같게: 상태 아이콘은 모두 같은
+           "정상" 색을 쓴다. (AP/텍스트 라벨은 기존 색 유지) */
+        uint16_t wc = UI_OK;
         int bars = 0;
         if (s->wifi_state == 1) {
             bars = 4;
