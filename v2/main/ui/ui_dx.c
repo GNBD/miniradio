@@ -424,12 +424,14 @@ static void bottom_pills(const ui_state_t *s)
     char avc[12];
     char sq[16];
     char de[12];
+    /* FM 은 0..31 dB(s_fm_softmute), AM/SSB 는 0..63 dB(s_softmute). */
+    uint8_t sm_val = (s->mode == RADIO_MODE_FM) ? s_fm_softmute : s_softmute;
 
     snprintf(agc, sizeof(agc), "AGC %s", agc_label());
-    if (s_softmute == 0) {
+    if (sm_val == 0) {
         snprintf(sm, sizeof(sm), "SM OFF");
     } else {
-        snprintf(sm, sizeof(sm), "SM %u", (unsigned)s_softmute);
+        snprintf(sm, sizeof(sm), "SM %u", (unsigned)sm_val);
     }
     snprintf(avc, sizeof(avc), "AVC %u", (unsigned)s_avc);
     int sl = ui_mode_slot(s->mode);
@@ -447,7 +449,7 @@ static void bottom_pills(const ui_state_t *s)
     /* Anything that is acting on the audio right now is red, so the bottom
        strip doubles as a "what is doing something" row. */
     bool agc_on = (s_agc_idx < 0) || strcmp(agc_label(), "OFF") != 0;
-    bool sm_on = (s->have_rsq && s->rsq.soft_mute) || s_softmute > 0;
+    bool sm_on = (s->have_rsq && s->rsq.soft_mute) || sm_val > 0;
     bool avc_on = (s_avc > 0) && (s->mode == RADIO_MODE_AM ||
                                   s->mode == RADIO_MODE_LSB ||
                                   s->mode == RADIO_MODE_USB);

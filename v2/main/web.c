@@ -3260,9 +3260,16 @@ void http_start(void)
     web_auth_init();
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
-    cfg.stack_size = 12288;
+    /* 페이지 버퍼(s_page)가 PSRAM 이므로 핸들러는 8 KB 로 충분하다.
+       내부 RAM 4 KB 를 애드온/Lua 쪽에 남겨 둔다. */
+    cfg.stack_size = 8192;
+    /* 느린 브라우저·큰 업로드에서 5 초(기본값)에 끊기던 것을 늘린다. */
+    cfg.recv_wait_timeout = 10;
+    cfg.send_wait_timeout = 10;
     cfg.max_uri_handlers = 96;
-    if (httpd_start(&s_http, &cfg) != ESP_OK) {
+    esp_err_t err = httpd_start(&s_http, &cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE("web", "httpd_start failed: %s", esp_err_to_name(err));
         s_http = NULL;
         return;
     }

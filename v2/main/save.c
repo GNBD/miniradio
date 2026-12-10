@@ -167,6 +167,10 @@ void save_flush(uint32_t now)
         return;
     }
     do_save();
+    /* 상단 SAVE 표시: 실제로 저장이 일어난 순간에만 켠다.
+       끄는 것은 메인 루프가 한다(1.2 s 뒤). */
+    s_ui.save_active = true;
+    ui_refresh_top();
 }
 
 /* ------------------------------------------------------ 설정 복원 */

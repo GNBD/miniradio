@@ -6,8 +6,8 @@ Secure Boot or Flash Encryption settings are involved.
 
 | File | Flash offset | Size (B) | SHA-256 |
 |---|---|---|---|
-| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,338,224 | `d144db5a117e1ca9ca3037239a6cdf1654715fdbf5167182216b528a7a9362d3` |
-| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,272,688 | `b169996bc7c2f85654ab918030bd875c9ce58cac4753c8eb0aeda77f535c77c1` |
+| `miniradio-v2-merged.bin` | `0x0` (one-click) | 2,338,352 | `5cfa8bdb75bbb0da7a935064a4735001ffc95789b402a51b93314e183d5aecf5` |
+| `miniradio-v2.bin` | `0x10000` (app0 / ota_0) | 2,272,816 | `db95c4dab17525d592806b605d8276f74f89dbb99af2f307e4ade0686b0f0f31` |
 | `bootloader.bin` | `0x0` | 22,496 | `aded8edccb3bfc6b0657c0033e6562af16df40f37c22ada5138ee20b319ba555` |
 | `partition-table.bin` | `0x8000` | 3,072 | `b143c29658b58b6d8681876d40ee89a3914d88aacf7f263151a33c2051f7de1c` |
 
@@ -76,13 +76,15 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
 * Wi-Fi: five-segment mode row (`OFF AP STA SAVED SCAN`), scanned and saved
   networks in the list area, 15 s background rescan in STA, automatic connect
   to a saved SSID, and a `SAVED` list with delete. Saved networks live in NVS.
+  RX buffers are back to 6 static / 16 dynamic with a 6 packet BA window and
+  `TCP_OOSEQ_MAX_PBUFS=4`, so web pages keep answering in AP and STA mode.
 * Weather: Open-Meteo current conditions, hourly strip, three-day page and an
   animated condition icon; last answer cached in `/flash/weather.json`. A
   failed request retries over `http://` and shows its reason on screen
   (`Wi-Fi off`, `tls/conn`, `http <code>`, `bad json`).
 * Web UI: `/api/files` list/upload/download/delete, a `/files` page, and
   `/flash/web/index.html` (plus `/web/*` static files) replacing the built-in
-  page when present.
+  page when present. The server keeps an 8 KB stack and waits 10 s for recv/send.
 * Settings: Back / Go to Radio on every category, round toggle switches,
   mode rows hidden when not applicable, eight themes (Light, Dark, White,
   Black, Green, Blue, Amber, Coral) and a theme step in the setup wizard.
@@ -94,6 +96,9 @@ rec_settings 0xF95000 32K | settings 0xF9D000 128K | coredump 0xFDF000 128K
   badge on the frequency card (green lock, red pulling, `AFC No` when the mode
   has no AFC), and the volume slider overlay opened from the VOL tile.
 * Remote (BLE/web) changes no longer jump screens: values refresh in place.
+* Bottom strip `SM` pill follows the mode's soft-mute value (FM uses the 0–31 dB
+  FM value, AM/SSB the 0–63 dB one), and the top bar `SAVE` mark appears again
+  whenever the firmware actually writes NVS.
 
 ## UI in this build
 

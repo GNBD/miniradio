@@ -10,7 +10,7 @@
       조치: display_flush 의 픽셀단위 부분전송 최적화 제거(dirty 영역 전체 전송).
       확인 필요: 실기에서 잔상 사라졌는지.
 - [ ] **디코더 실기 미검증** — 9모드 host 테스트만 존재. 실제 신호 수신/오디오 입력 검증 필요.
-- [ ] **recovery 파티션 overflow** — 앱(0x221d60) > recovery(0x1a0000). 복구 이미지에 안 들어감.
+- [ ] **recovery 파티션 overflow** — 앱(0x22ae30) > recovery(0x1a0000). 복구 이미지에 안 들어감.
 
 ## 중간
 - [ ] **데이터 경로 잘림** — web.c SSID[33]/pass[65] 로의 복사, flashfs 경로 등.
@@ -34,6 +34,11 @@
 - [x] 애드온 E_MEM: task(스택 재시도)
 - [x] 애드온 실행 즉시 재부팅(PSRAM 태스크 스택 → 내부 RAM 12 KB/10 KB, 스크립트 재읽기 제거)
 - [x] 애드온 진입 전 BLE/Wi-Fi 정리 대기(50 ms)
+- [x] Wi-Fi RX 버퍼 회귀 → 웹 UI 응답 시간 초과(AP/STA). sdkconfig 재생성으로
+      2/8/BA 2/OOSEQ 0 이 되돌아간 것이 원인, 6/16/BA 6/OOSEQ 4 로 복구
+- [x] httpd 스택 8 KB + recv/send 10 s, httpd_start 실패 로그 추가
+- [x] 상단 `SAVE` 표시 복구(do_save() 직후 save_active = true + 상단 갱신)
+- [x] 하단 `SM` 알약이 FM 에서 s_fm_softmute 를 쓰도록 수정
 - [x] 크래시 오류 화면 + coredump + WDT panic
 - [x] 힙/스택 계측(health 확장, low-stack 경고)
 - [x] .bak 파일 제거

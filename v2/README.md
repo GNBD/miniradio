@@ -51,11 +51,15 @@ test/host/build.sh && test/host/run
 
 ```
 . /workspace/tools/idf-env.sh          # ESP-IDF v5.5.2, target esp32s3
-idf.py build
+# 빌드 번호(app_build_no)를 새로 찍는다: esp_app_desc 는 증분 빌드에서 캐시된다.
+rm -f build/esp-idf/esp_app_format/CMakeFiles/__idf_esp_app_format.dir/esp_app_desc.c.obj
+IDF_SKIP_CHECK_SUBMODULES=1 idf.py build
+IDF_SKIP_CHECK_SUBMODULES=1 idf.py merge-bin
 ```
 
 Output images are copied to `prebuilt/` (see its README for offsets, sizes and
-SHA-256).
+SHA-256); `merge-bin` writes `build/merged-binary.bin`, which becomes
+`prebuilt/miniradio-v2-merged.bin`.
 
 ## Layout
 
